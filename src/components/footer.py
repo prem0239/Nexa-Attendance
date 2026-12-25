@@ -3,7 +3,7 @@ import streamlit as st
 
 def footer_home():
 
-    logo_url = "https://raw.githubusercontent.com/prem0239/Images/refs/heads/main/Footer_logo_.png"
+    logo_url = "https://raw.githubusercontent.com/prem0239/Images/refs/heads/main/Footer_log.png"
 
     st.markdown(f"""
     <style>
