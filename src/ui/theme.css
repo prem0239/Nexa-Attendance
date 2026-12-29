@@ -1,0 +1,323 @@
+/* Layout and type shared by both portals. */
+:root {
+  --ink: #13233f;
+  --muted: #52647d;
+  --line: #dce5f0;
+  --blue: #255bdd;
+  --teal: #00786e;
+  --surface: #fff;
+  --shadow: 0 8px 26px #2239630a, 0 2px 4px #22396305;
+}
+[data-testid="stHeader"] { display: none; }
+.stApp {
+  background: radial-gradient(ellipse at 50% 0%, #e8f1ff, transparent 66%), #f6f9fd;
+}
+.stMainBlockContainer {
+  max-width: 75rem;
+  padding: 0 2.25rem 1.25rem;
+}
+.stApp, .stHtml, .stApp :is(h1,h2,h3,p), [role="dialog"] :is(h2,h3,p) {
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+}
+.stMain :is(h1,h2,h3), [role="dialog"] h3 {
+  color: var(--ink);
+  letter-spacing: -.035em;
+  line-height: 1.22;
+  font-weight: 700;
+  padding: 0;
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.stApp h1 { font-size: clamp(1.6rem, 3vw, 2rem); }
+.stApp h2 { font-size: 1.38rem; }
+.stApp h3, [role="dialog"] h3 { font-size: 1.1rem; }
+.stHtml p {
+  font-size: 1rem;
+  line-height: 1.55;
+  margin: .5rem 0 0;
+  color: var(--muted);
+}
+.st-key-topbar {
+  min-height: 4.8rem;
+  background: var(--surface);
+  box-shadow: 0 0 0 100vmax var(--surface);
+  clip-path: inset(0 -100vmax);
+}
+.brand, .site-footer { display: flex; align-items: center; }
+.brand {
+  gap: .65rem;
+  font-size: 1.45rem;
+  letter-spacing: -.045em;
+  color: var(--ink);
+  font-weight: 700;
+}
+.brand img { width: 40px; height: 40px; }
+.brand strong, .intro span { color: var(--blue); }
+.site-footer {
+  justify-content: space-between;
+  gap: .75rem;
+  flex-wrap: wrap;
+  margin-top: clamp(2.25rem, 7vh, 5rem);
+  padding: 1.4rem 0 .5rem;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: .85rem;
+}
+.site-footer strong { font-weight: 600; color: var(--ink); }
+
+/* Only style action buttons. Keep native controls for camera, audio and tables. */
+:is(.stButton, .stFormSubmitButton) button {
+  min-height: 2.75rem;
+  padding: .55rem 1rem;
+  transition: background-color .16s ease, box-shadow .16s ease, border-color .16s ease;
+}
+:is(.stButton, .stFormSubmitButton) button p {
+  font-size: .94rem;
+  font-weight: 600;
+  line-height: 1.45;
+}
+:is(.stButton, .stFormSubmitButton) button[kind^="primary"]:enabled {
+  background: var(--action, var(--blue));
+  border-color: transparent;
+  color: white;
+}
+:is(.stButton, .stFormSubmitButton) button[kind^="primary"]:enabled:hover {
+  background: color-mix(in srgb, var(--action, var(--blue)) 86%, black);
+}
+.stButton button[kind="secondary"]:enabled {
+  color: var(--ink);
+  background: white;
+  border-color: #d4deed;
+}
+.stButton button[kind="secondary"]:enabled:hover {
+  color: var(--action, var(--blue));
+  border-color: currentColor;
+}
+.st-key-topbar .stButton button { padding: .5rem .75rem; color: #344864; }
+:is(.stButton, .stFormSubmitButton) button:focus-visible {
+  outline: 3px solid #6390ff;
+  outline-offset: 2px;
+}
+
+/* Portal picker */
+.st-key-welcome {
+  max-width: 58rem;
+  margin-inline: auto;
+  padding-top: clamp(1.65rem, 5vh, 4.2rem);
+}
+.intro { text-align: center; margin-bottom: 1.55rem; }
+.intro h1 { font-size: clamp(2rem, 4.2vw, 2.85rem); letter-spacing: -.05em; }
+.intro p { font-size: 1.1rem; margin-top: .65rem; }
+.st-key-student-portal, .st-key-teacher-portal {
+  padding: 0;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: 1.35rem;
+  overflow: hidden;
+  box-shadow: var(--shadow);
+}
+.st-key-teacher-portal, .st-key-teacher-auth, .st-key-teacher-dashboard { --action: var(--teal); }
+/* The top and bottom halves of one illustration are the two portal covers. */
+.st-key-welcome .stImage img {
+  aspect-ratio: 2.005;
+  object-fit: cover;
+  object-position: top;
+  border-radius: 0;
+}
+.st-key-teacher-portal .stImage img { object-position: bottom; }
+.st-key-welcome .stElementToolbar { display: none; }
+.st-key-welcome [data-testid="stImageContainer"] {
+  overflow: hidden;
+  aspect-ratio: 2.12;
+  align-items: flex-start;
+}
+.st-key-welcome [data-testid="stIconMaterial"], .st-key-topbar [data-testid="stIconMaterial"] {
+  font-size: 1.25rem;
+}
+.st-key-student-details, .st-key-teacher-details { padding: 1.6rem 1.8rem 1.8rem; }
+.st-key-welcome h2 { font-size: 1.55rem; }
+.st-key-welcome h2 + p { text-wrap: pretty; }
+.st-key-welcome .stButton button {
+  margin-top: .4rem;
+  min-height: 3.1rem;
+  gap: .6rem;
+}
+.st-key-welcome .stButton button p { font-size: 1rem; }
+
+@media (max-width: 760px) {
+  .stMainBlockContainer { padding-inline: 1.05rem; }
+  .brand { font-size: 1.14rem; gap: .42rem; }
+  .brand img { width: 32px; height: 32px; }
+  .st-key-topbar { min-height: 4rem; }
+  .st-key-topbar .stButton button { padding: .45rem .55rem; }
+  .st-key-topbar .stButton button p { font-size: .84rem; }
+  .st-key-welcome { padding-top: .75rem; }
+  .st-key-welcome .stHorizontalBlock { row-gap: 1rem; }
+  .st-key-welcome [data-testid="stImageContainer"] { aspect-ratio: 2.65; }
+  .intro { margin-bottom: .5rem; }
+  .intro h1 { font-size: clamp(1.36rem, 6.35vw, 1.85rem); }
+  .intro p { font-size: .93rem; margin-top: .45rem; }
+  .st-key-welcome h2 { font-size: 1.25rem; }
+  .st-key-welcome .stHtml p { font-size: .92rem; line-height: 1.45; }
+  .st-key-student-details, .st-key-teacher-details { padding: 1.12rem; }
+  .st-key-welcome .stButton button { min-height: 2.85rem; margin: 0; }
+  .site-footer { font-size: .75rem; margin-top: 1.5rem; padding: 1rem 0 0; }
+}
+
+@media (max-width: 640px) {
+  .st-key-welcome { max-width: 28rem; }
+  .st-key-welcome .stHorizontalBlock { flex-direction: column; }
+  .st-key-welcome .stColumn { width: 100%; flex: 1 1 auto; }
+}
+@media (min-width: 641px) and (max-width: 885px) {
+  .st-key-welcome h2 + p { min-height: 3lh; }
+}
+
+/* Sign-in panels. The small portrait shows which portal is open. */
+.st-key-topbar kbd, .stFormSubmitButton kbd { display: none; }
+.st-key-teacher-auth, .st-key-student-auth {
+  max-width: 31rem;
+  margin: clamp(1.1rem, 5vh, 4rem) auto 0;
+  padding: 2rem 2.15rem 1.5rem;
+  border: 1px solid var(--line);
+  background: white;
+  border-radius: 1.35rem;
+  box-shadow: var(--shadow);
+}
+.st-key-student-auth { max-width: 33rem; }
+:is(.st-key-teacher-auth, .st-key-student-auth) [data-testid="stFullScreenFrame"]:has(.stImage) { display: flex; justify-content: center; }
+:is(.st-key-teacher-auth, .st-key-student-auth) [data-testid="stImageContainer"] {
+  width: 5rem;
+  height: 5rem;
+  overflow: hidden;
+  border-radius: 50%;
+  margin: auto;
+}
+:is(.st-key-teacher-auth, .st-key-student-auth) .stImage img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: top;
+  transform: scale(2);
+  transform-origin: center top;
+}
+.st-key-teacher-auth .stImage img { object-position: bottom; transform-origin: center bottom; }
+:is(.st-key-teacher-auth, .st-key-student-auth) [data-testid="stFullScreenFrame"]:has(.stImage) .stElementToolbar { display: none; }
+.auth-heading { text-align: center; padding-bottom: .4rem; }
+.auth-heading h1 { font-size: 1.68rem; }
+.auth-heading p { font-size: .95rem; }
+.st-key-teacher-auth button[kind="tertiary"] { color: var(--teal); }
+.stFormSubmitButton { margin-top: .45rem; }
+.stTextInput label p, .stSelectbox label p { font-size: .9rem; font-weight: 600; }
+[data-testid="stTextInputRootElement"], .stSelectbox [data-baseweb="select"] > div {
+  min-height: 2.9rem;
+  background: white;
+}
+.stTextInput input { font-family: inherit; font-size: 1rem; }
+.stCameraInput video { max-width: 100%; height: auto; object-fit: contain; }
+[role="dialog"] { background: white; }
+[role="dialog"] .stTextInput input { background: transparent; }
+[role="dialog"] h2 {
+  font-size: 1.4rem;
+  font-weight: 700;
+  letter-spacing: -.035em;
+  color: var(--ink);
+}
+body:has(.st-key-teacher-dashboard) [role="dialog"] { --action: var(--teal); }
+[role="dialog"] h3 { margin-top: .25rem; }
+
+/* Dashboards */
+.st-key-student-dashboard, .st-key-teacher-dashboard {
+  margin-inline: auto;
+  max-width: 61rem;
+}
+.st-key-teacher-dashboard h2 { margin-bottom: .45rem; }
+.dashboard-heading { margin: 1.6rem 0 .9rem; }
+.dashboard-heading span {
+  color: var(--action, var(--blue));
+  font-size: .8rem;
+  text-transform: uppercase;
+  font-weight: 700;
+  letter-spacing: .08em;
+}
+.dashboard-heading h1 { margin-top: .25rem; }
+.st-key-teacher-nav {
+  background: #e1ebf6;
+  border-radius: 1rem;
+  padding: .35rem;
+  margin-bottom: 1.25rem;
+}
+.st-key-teacher-nav .stHorizontalBlock { gap: .35rem; }
+.st-key-teacher-nav button[kind="tertiary"]:enabled { color: #374e69; }
+.st-key-teacher-nav button[kind="tertiary"]:hover { background: #ffffffb3; }
+.st-key-photo-method, .st-key-voice-method, .stVerticalBlock[class*="st-key-subject-"] {
+  background: white;
+  padding: 1.55rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  box-shadow: var(--shadow);
+}
+:is(.st-key-photo-method, .st-key-voice-method) h3 { font-size: 1.28rem; margin-bottom: .4rem; }
+:is(.st-key-photo-method, .st-key-voice-method) .stMarkdown p { color: var(--muted); }
+.subject, .subject h3 { overflow-wrap: anywhere; }
+.subject h3 { margin: .9rem 0 1.4rem; font-size: 1.27rem; }
+.subject-meta, .subject-stats {
+  display: flex;
+  gap: .7rem;
+  flex-wrap: wrap;
+  align-items: center;
+  color: var(--muted);
+  font-size: .935rem;
+}
+.subject-meta { font-size: .875rem; }
+.subject-meta strong {
+  background: #edf3ff;
+  border-radius: .4rem;
+  color: var(--blue);
+  padding: .2rem .55rem;
+}
+.st-key-teacher-dashboard .subject-meta strong { background: #e3f6f2; color: var(--teal); }
+.subject-stats { justify-content: space-between; }
+.subject-stats b { color: var(--ink); font-weight: 650; }
+.subject progress {
+  display: block;
+  width: 100%;
+  height: .48rem;
+  margin-top: .65rem;
+  appearance: none;
+  border: none;
+  background: #e5edfa;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.subject progress::-webkit-progress-bar { background: #e5edfa; }
+.subject progress::-webkit-progress-value { background: var(--blue); border-radius: 1rem; }
+.subject progress::-moz-progress-bar { background: var(--blue); }
+.st-key-confirm-leave { --action: #b32643; }
+.st-key-student-dashboard button[kind="tertiary"] { color: #9d3447; padding-inline: .35rem; }
+.empty-state {
+  padding: 2.7rem 1.2rem;
+  border: 1px dashed #c4d2e5;
+  border-radius: 1rem;
+  background: white;
+  text-align: center;
+}
+.empty-state h3 { font-size: 1.2rem; }
+
+@media (max-width: 760px) {
+  .st-key-teacher-auth, .st-key-student-auth { padding: 1.4rem 1.15rem 1rem; margin-top: 1rem; }
+  .auth-heading h1 { font-size: 1.45rem; }
+  .dashboard-heading { margin-top: .7rem; margin-bottom: .35rem; }
+  .dashboard-heading h1 { font-size: 1.45rem; }
+  .dashboard-heading span { font-size: .72rem; }
+  .st-key-teacher-nav { padding: .25rem; margin-bottom: .5rem; }
+  .st-key-teacher-nav .stHorizontalBlock { flex-wrap: nowrap; gap: .25rem; }
+  .st-key-teacher-nav .stColumn { flex: 1 1 0; min-width: 0; }
+  .st-key-teacher-nav button { padding-inline: .15rem; }
+  .st-key-teacher-nav button p { font-size: .85rem; }
+  .st-key-teacher-nav .stColumn:first-child { flex-grow: 1.25; }
+  .st-key-teacher-nav span:has(> [data-testid="stIconMaterial"]) { display: none; }
+  :is(.st-key-teacher-dashboard, .st-key-student-dashboard) h2 { font-size: 1.15rem; }
+  .st-key-photo-method, .st-key-voice-method, .stVerticalBlock[class*="st-key-subject-"] { padding: 1.15rem; }
+  .subject h3 { font-size: 1.15rem; margin: .625rem 0 .9rem; }
+}

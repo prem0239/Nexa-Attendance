@@ -1,30 +1,60 @@
+from base64 import b64encode
+
 import streamlit as st
 
-
-def header_home():
-
-    logo_url = "https://raw.githubusercontent.com/prem0239/Images/refs/heads/main/Header.png"
-    
-
-    st.markdown(f""" 
-        <div style = "display: flex; flex-direction:column; align-items:center; justify-content:center: margin-bottm:30px margin-top: 30px">
-            <img src= '{logo_url}' style = 'height: 250px;' />
-            <h1 style ="text-align:center; color:#b51a2b ">Nexa Attend <br>An  AI - Attendence System</h1>
-        </div>
-
-        """, unsafe_allow_html = True)
+from src.ui.base_layout import MARK
 
 
+@st.dialog("How it works")
+def portal_guide():
+    st.subheader("Students")
+    st.write(
+        "Allow camera access and take a photo to sign in. If this is your "
+        "first visit, enter your name to create a profile. You can also "
+        "record a voice sample for voice attendance."
+    )
+    st.write(
+        "Use the subject code or QR link from your teacher to enroll. "
+        "Your attendance appears after your teacher saves it."
+    )
+    st.subheader("Teachers")
+    st.write(
+        "Sign in or create an account. Add a subject and share its code or "
+        "QR link with your class. Once students enroll, use class photos "
+        "or a voice recording to take attendance. Review the results before saving."
+    )
 
-def header_dashboard():
 
-    logo_url = "https://raw.githubusercontent.com/prem0239/Images/refs/heads/main/Header.png"
-    
-
-    st.markdown(f""" 
-        <div style="display: flex; flex-direction: row; align-items:center; justify-content:center; gap:10px; width:100%;">
-            <img src= '{logo_url}' style = 'height: 250px;' />
-            <h2 style ='text-align:center; color:#b51a2b '></h2>
-        </div>
-
-        """, unsafe_allow_html = True)
+def header(role):
+    with st.container(
+        key="topbar",
+        horizontal=True,
+        horizontal_alignment="distribute",
+        vertical_alignment="center",
+    ):
+        icon = b64encode(MARK.read_bytes()).decode("ascii")
+        st.html(
+            f'<div class="brand"><img alt="" src="data:image/svg+xml;base64,{icon}">'
+            "<span>Nexa<strong>Attend</strong></span></div>",
+            width="content",
+        )
+        if role is None:
+            if st.button(
+                "How it works", icon=":material/help_outline:", type="tertiary"
+            ):
+                portal_guide()
+        elif f"{role}_data" in st.session_state:
+            if st.button(
+                "Sign out", icon=":material/logout:", shortcut="control+backspace"
+            ):
+                st.session_state.is_logged_in = False
+                del st.session_state[f"{role}_data"]
+                st.rerun()
+        elif st.button(
+            "Back", icon=":material/arrow_back:", shortcut="control+backspace"
+        ):
+            st.session_state.login_type = None
+            st.session_state.pop("teacher_login_type", None)
+            if "join_code" in st.query_params:
+                del st.query_params["join_code"]
+            st.rerun()

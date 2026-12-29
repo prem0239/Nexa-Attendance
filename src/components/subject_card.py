@@ -1,20 +1,33 @@
+from html import escape
 
 import streamlit as st
 
-def subject_card(name, code, section, stats=None, footer_callback=None):
-    html = f'<div style="background: white; border-left: 8px solid #EB459E; padding: 25px; border: 2px solid black; border-radius: 8px; margin-bottom: 20px;">'
-    html += f'<h3 style="margin:0; color: #1e293b; font-size: 1.5rem;">{name}</h3>'
-    html += f'<p style="color: #64748b; margin:10px 0;">Code: <span style="background:#E0E3FF; color:#5865f2; padding:2px 8px; border-radius:5px;">{code}</span> | Section: {section}</p>'
 
-    if stats:
-        html += '<div style="display:flex; gap:8px; flex-wrap:wrap;">'
-        for icon, label, value in stats:
-            html += f'<div style="background:#FDFBD4; padding:5px 12px; border-radius:12px; font-size:0.9rem;">{icon} <b>{value}</b> {label}</div>'
-        html += "</div>"
+def subject_card(subject, attendance=None):
+    """Render the details above each subject's native action button."""
+    name = escape(str(subject["name"]))
+    code = escape(str(subject["subject_code"]))
+    section = escape(str(subject["section"]))
+    if attendance is None:
+        details = (
+            '<div class="subject-stats">'
+            f"<span><b>{subject['total_students']}</b> Students</span>"
+            f"<span><b>{subject['total_classes']}</b> Classes</span></div>"
+        )
+    elif attendance["total"]:
+        attended, total = attendance["attended"], attendance["total"]
+        percent = round(100 * attended / total)
+        details = (
+            '<div class="subject-stats">'
+            f"<span>Attended <b>{attended} of {total}</b> classes</span>"
+            f"<b>{percent}%</b></div>"
+            f'<progress aria-label="Attendance" value="{attended}" max="{total}"></progress>'
+        )
+    else:
+        details = "<p>No attendance recorded yet.</p>"
 
-    html += "</div>"
-    st.markdown(html, unsafe_allow_html=True)
-
-    if footer_callback:
-        footer_callback()
-
+    st.html(
+        f'<div class="subject"><div class="subject-meta">'
+        f"<strong>{code}</strong>Section {section}</div>"
+        f"<h3>{name}</h3>{details}</div>"
+    )
