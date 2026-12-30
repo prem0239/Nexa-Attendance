@@ -1,5 +1,3 @@
-import time
-
 import numpy as np
 import streamlit as st
 from PIL import Image
@@ -15,7 +13,7 @@ from src.database.db import (
 )
 from src.pipelines.face_pipeline import (
     get_face_embeddings,
-    predict_attendance,
+    match_face_embeddings,
     train_classifier,
 )
 from src.pipelines.voice_pipeline import get_voice_embedding
@@ -89,84 +87,101 @@ def student_screen():
 
     with st.container(key="student-auth", border=True):
         auth_heading(
-            "Student sign in",
-            "Allow camera access, then take a photo with just your face in the frame.",
+            "Student portal",
+            "Sign in with your face or sign up for a new student profile.",
         )
-        photo_source = st.camera_input("Face photo", label_visibility="collapsed")
-        if not photo_source:
-            st.caption(
-                "New here? Take your photo first. You can create a profile if we don’t find a match."
-            )
-            return
-
-        img = np.array(Image.open(photo_source))
-        with st.spinner("Checking your photo…"):
-            detected, _, num_faces = predict_attendance(img)
-
-        if num_faces == 0:
-            st.warning(
-                "No face found. Try again in brighter light and face the camera."
-            )
-        elif num_faces > 1:
-            st.warning(
-                "More than one face found. Retake the photo with only you in the frame."
-            )
-        elif detected:
-            student_id = list(detected.keys())[0]
-            all_students = get_all_students()
-            student = next(
-                (s for s in all_students if s["student_id"] == student_id), None
-            )
-            if student:
-                st.session_state.is_logged_in = True
-                st.session_state.user_role = "student"
-                st.session_state.student_data = student
-                st.toast(f"Welcome back, {student['name']}!")
-                time.sleep(1)
-                st.rerun()
-            else:
-                st.warning("Couldn’t load your profile. Please try again.")
-        else:
-            st.info(
-                "No profile matched this photo. Retake it to try again or create a profile below."
-            )
-            register_student(img)
+        mode = st.segmented_control(
+            "Student access",
+            ["Sign in", "Sign up"],
+            label_visibility="collapsed",
+            width="stretch",
+            key="student-access",
+        )
+        if mode == "Sign in":
+            sign_in_student()
+        elif mode == "Sign up":
+            register_student()
 
 
-def register_student(img):
-    st.header("Create your profile")
-    new_name = st.text_input("Full name", placeholder="Your name")
-    st.subheader("Voice sample (optional)")
-    st.caption(
-        "For voice attendance, record yourself saying “I’m present” followed by your name."
+def check_photo(photo):
+    if not photo:
+        st.warning("Take a photo to continue.")
+        return None, None
+
+    with st.spinner("Checking your photo…"):
+        with Image.open(photo) as image:
+            embeddings = get_face_embeddings(np.array(image.convert("RGB")))
+        if not embeddings:
+            st.warning("No face found. Try again in brighter light and face the camera.")
+            return None, None
+        if len(embeddings) > 1:
+            st.warning("Retake the photo with only you in the frame.")
+            return None, None
+        detected, _, _ = match_face_embeddings(embeddings)
+        return embeddings[0], next(iter(detected), None)
+
+
+def start_student_session(student):
+    st.session_state.is_logged_in = True
+    st.session_state.user_role = "student"
+    st.session_state.student_data = student
+    st.rerun()
+
+
+def sign_in_student():
+    photo = st.camera_input("Take a photo of yourself to sign in", key="signin-photo")
+    if not photo:
+        return
+
+    embedding, student_id = check_photo(photo)
+    if embedding is None:
+        return
+    if student_id is None:
+        st.info("No profile matched. Retake your photo or select Sign up above.")
+        return
+
+    student = next(
+        (s for s in get_all_students() if s["student_id"] == student_id), None
     )
-    audio_data = None
-    try:
-        audio_data = st.audio_input("Record your voice", label_visibility="collapsed")
-    except Exception:
-        st.warning("The microphone is unavailable. You can still create your profile.")
+    if student:
+        start_student_session(student)
+    else:
+        st.warning("Couldn’t load your profile. Please try again.")
 
-    if st.button("Create profile", type="primary", width="stretch"):
-        if not new_name:
-            st.warning("Enter your name to continue.")
-            return
-        with st.spinner("Creating your profile…"):
-            encoding = get_face_embeddings(img)
-            if not encoding:
-                st.error("Couldn’t read your face. Please retake your photo.")
-                return
-            face_emb = encoding[0].tolist()
-            voice_emb = get_voice_embedding(audio_data.read()) if audio_data else None
-            response_data = create_student(
-                new_name, face_embedding=face_emb, voice_embedding=voice_emb
+
+def register_student():
+    with st.form("student-registration", border=False, enter_to_submit=False):
+        name = st.text_input("Full name", placeholder="Your name").strip()
+        photo = st.camera_input("Take a photo of just your face", key="signup-photo")
+        with st.expander("Voice sample (optional)"):
+            st.caption(
+                "For voice attendance, say “I’m present” followed by your name."
             )
-            if response_data:
-                train_classifier()
-                st.session_state.is_logged_in = True
-                st.session_state.user_role = "student"
-                st.session_state.student_data = response_data[0]
-                st.toast(f"Profile created. Welcome, {new_name}!")
-                time.sleep(1)
-                st.rerun()
-            else:
-                st.error("Couldn’t create your profile. Please try again.")
+            audio = st.audio_input("Record your voice", label_visibility="collapsed")
+        submitted = st.form_submit_button(
+            "Create account", type="primary", width="stretch"
+        )
+
+    if not submitted:
+        return
+    if not name:
+        st.warning("Enter your name to continue.")
+        return
+
+    embedding, student_id = check_photo(photo)
+    if embedding is None:
+        return
+    if student_id is not None:
+        st.warning("This face matches an existing profile. Select Sign in above.")
+        return
+
+    with st.spinner("Creating your profile…"):
+        voice = get_voice_embedding(audio.getvalue()) if audio else None
+        students = create_student(
+            name, face_embedding=embedding.tolist(), voice_embedding=voice
+        )
+        if not students:
+            st.error("Couldn’t create your profile. Please try again.")
+            return
+        train_classifier()
+        start_student_session(students[0])

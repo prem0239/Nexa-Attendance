@@ -185,6 +185,23 @@
   box-shadow: var(--shadow);
 }
 .st-key-student-auth { max-width: 33rem; }
+.st-key-student-access button {
+  min-height: 3rem;
+  color: var(--blue);
+  border-color: #b6ccfa;
+  background: #f1f6ff;
+}
+.st-key-student-access button p { font-size: 1rem; font-weight: 600; }
+.st-key-student-access button:hover { background: #e1ebff; }
+.st-key-student-access [role="radiogroup"] button[aria-checked="true"] {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: white;
+}
+.st-key-student-access button:focus-visible {
+  outline: 3px solid #6390ff;
+  outline-offset: 2px;
+}
 :is(.st-key-teacher-auth, .st-key-student-auth) [data-testid="stFullScreenFrame"]:has(.stImage) { display: flex; justify-content: center; }
 :is(.st-key-teacher-auth, .st-key-student-auth) [data-testid="stImageContainer"] {
   width: 5rem;

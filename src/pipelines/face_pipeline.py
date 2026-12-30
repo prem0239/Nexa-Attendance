@@ -92,8 +92,10 @@ def train_classifier():
 
 
 def predict_attendance(class_image_np):
-    encoding = get_face_embeddings(class_image_np)
+    return match_face_embeddings(get_face_embeddings(class_image_np))
 
+
+def match_face_embeddings(encoding):
     detected_student = {}
 
     model_data = get_trained_model()

@@ -9,9 +9,9 @@ from src.ui.base_layout import MARK
 def portal_guide():
     st.subheader("Students")
     st.write(
-        "Allow camera access and take a photo to sign in. If this is your "
-        "first visit, enter your name to create a profile. You can also "
-        "record a voice sample for voice attendance."
+        "Choose Sign up to enter your name, take a face photo and create your "
+        "account. A voice sample is optional. If you already have a profile, "
+        "choose Sign in and take a photo of yourself."
     )
     st.write(
         "Use the subject code or QR link from your teacher to enroll. "

@@ -29,7 +29,7 @@ def home_screen():
         with student:
             portal_card(
                 "student",
-                "Sign in with your face to join subjects and check your attendance.",
+                "Sign up or sign in with your face to join subjects and check attendance.",
             )
         with teacher:
             portal_card(
