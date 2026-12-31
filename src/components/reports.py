@@ -264,9 +264,9 @@ def _downloads(views, owner, dates, target, scope):
     period = " – ".join(d.strftime("%d %b %Y") for d in dates)
     title = f"Attendance · {view}"
     name = f"nexa-{view.lower().replace(' ', '-')}-{dates[0]}-{dates[1]}"
-    table = pd.DataFrame(rows)
-    if "Needed" in table and table["Needed"].dtype == object:
-        table["Needed"] = table["Needed"].astype(str)
+    table = rows
+    if any(row.get("Needed") == "Unreachable" for row in rows):
+        table = [dict(row, Needed=str(row["Needed"])) for row in rows]
     st.dataframe(table, width="stretch", hide_index=True)
     st.caption(
         "PDF and CSV contain this table. Excel includes all report tables for the current filters."
