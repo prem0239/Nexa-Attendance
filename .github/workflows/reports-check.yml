@@ -1,0 +1,26 @@
+name: Check NexaAttend reports
+on:
+  push:
+    branches: [verify/phase-4-reports]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install test dependencies
+        run: |
+          grep -vE '^(resemblyzer|librosa)$' requirements.txt > "$RUNNER_TEMP/app-tests.txt"
+          python -m pip install --disable-pip-version-check -r "$RUNNER_TEMP/app-tests.txt"
+      - name: Check signed-in screens, reports and classroom functions on synthetic data
+        run: |
+          python -m compileall -q src tests
+          python -m unittest discover -s tests
+          node --test tests/verification.test.mjs
