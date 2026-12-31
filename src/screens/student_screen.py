@@ -129,115 +129,152 @@ def capture_student(mode):
     state = st.session_state.setdefault(
         "face_steps", {"mode": mode, "samples": [], "expires": float("inf")}
     )
+    if signup:
+        register_with_photos(state)
+    else:
+        sign_in_with_photos(state)
+
+
+def checked_roster():
+    try:
+        students = get_face_roster()
+        index = FaceIndex(students)
+    except Exception:
+        st.error("Couldn’t load the student list. Please try again.")
+        return None
+    if index.invalid_ids:
+        st.error("Some face profiles couldn’t be checked. Ask your teacher for help.")
+        return None
+    return students, index
+
+
+def read_sample(photo, pose, previous):
+    try:
+        image = read_photo(photo)
+    except (OSError, Image.DecompressionBombError, ValueError) as exc:
+        raise ValueError("Use a readable photo of 25 megapixels or less.") from exc
+    sample = scan_selfie(image)
+    check_pose(pose, previous, sample)
+    return sample
+
+
+def retry_capture(state, message=None):
+    # A new widget key clears a frozen preview or failed upload without discarding
+    # accepted descriptors. Never let the old image auto-submit on the next run.
+    state["attempt"] = state.get("attempt", 0) + 1
+    state["notice"] = message
+    st.rerun()
+
+
+def register_with_photos(state):
     previous = state["samples"]
     step = len(previous)
-    total = len(POSES) if signup else 2
-    pose = POSES[step] if signup else state.get("challenge", "front")
-    last = step == total - 1
-    if signup:
-        name = st.text_input(
-            "Full name", placeholder="Your name", key="face-name"
-        ).strip()
+    total = len(POSES)
+    name = st.text_input("Full name", placeholder="Your name", key="face-name").strip()
+    generation = st.session_state.get("face_generation", 0)
+    if step == total:
+        st.progress(1.0, text="All five photos accepted")
+        finish_registration(name, previous, generation)
+        return
+
+    pose = POSES[step]
+    st.progress(step / total, text=f"Photo {step + 1} of {total} · {step} accepted")
+    if state.get("notice"):
+        st.warning(state["notice"])
+    st.markdown(f"**{GUIDANCE[pose]}**")
+    if step == 0:
         st.caption(
-            "Five views create one face profile. Camera photos are not saved to the database."
+            "Take the first photo with your camera. Each accepted photo advances automatically."
         )
+    key = f"signup-{generation}-{step}"
+    source = "Camera"
+    if step:
+        source = st.radio(
+            "Photo source",
+            ["Camera", "Upload photo"],
+            horizontal=True,
+            key=f"source-{key}",
+            label_visibility="collapsed",
+        )
+    widget_key = f"{key}-{state.get('attempt', 0)}"
+    if source == "Camera":
+        photo = st.camera_input(
+            GUIDANCE[pose], key=f"photo-{widget_key}", label_visibility="collapsed"
+        )
+        if st.button("Restart camera", key=f"retry-{widget_key}", width="stretch"):
+            retry_capture(state)
     else:
-        st.caption(
-            "Take two photos of just yourself. Follow the prompt for each photo."
+        photo = st.file_uploader(
+            "Choose a photo of this pose",
+            type=["jpg", "jpeg", "png", "webp"],
+            key=f"file-{widget_key}",
+            max_upload_size=15,
         )
-    st.progress(step / total, text=f"Photo {step + 1} of {total}")
-    key = f"{mode}-{st.session_state.get('face_generation', 0)}-{step}"
-    with st.form(f"capture-{key}", enter_to_submit=False):
-        photo = st.camera_input(GUIDANCE[pose], key=f"photo-{key}")
-        audio = None
-        if signup and last:
-            with st.expander("Voice sample (optional)"):
-                st.caption(
-                    "For voice attendance, say “I’m present” followed by your name."
+        st.caption(
+            "Choose one clear photo of yourself. The same face and pose checks apply."
+        )
+    if previous:
+        if st.button(
+            "Retake previous photo", key=f"back-{key}", width="stretch", type="tertiary"
+        ):
+            previous.pop()
+            retry_capture(state)
+        if st.button("Start over", type="tertiary", width="stretch"):
+            reset_capture()
+            st.rerun()
+    if not photo:
+        return
+    if not name:
+        st.warning("Enter your name to continue.")
+        return
+
+    with st.spinner(f"Checking photo {step + 1}…"):
+        try:
+            sample = read_sample(photo, pose, previous)
+        except ValueError as exc:
+            retry_capture(state, str(exc))
+        if not previous:
+            roster = checked_roster()
+            if roster is None:
+                return
+            if roster[1].match(sample.vector).status != "unknown":
+                retry_capture(
+                    state,
+                    "Possible existing profile. Try Sign in or ask your teacher for help.",
                 )
-                audio = st.audio_input("Record your voice", key=f"audio-{key}")
-        label = ("Create account" if signup else "Sign in") if last else "Continue"
-        submitted = st.form_submit_button(label, type="primary", width="stretch")
-    if previous and st.button("Start over", width="stretch"):
+        previous.append(sample)
+        state.pop("notice", None)
+        state["expires"] = monotonic() + 300
+        st.rerun()
+
+
+def finish_registration(name, samples, generation):
+    with st.form(f"finish-signup-{generation}", enter_to_submit=False):
+        st.caption(
+            "Your five views create one face profile. The database does not store the photos."
+        )
+        with st.expander("Voice sample (optional)"):
+            st.caption("For voice attendance, say “I’m present” followed by your name.")
+            audio = st.audio_input(
+                "Record your voice", key=f"signup-voice-{generation}"
+            )
+        submitted = st.form_submit_button(
+            "Create account", type="primary", width="stretch"
+        )
+    if st.button("Start over", width="stretch"):
         reset_capture()
         st.rerun()
     if not submitted:
         return
-    if signup and not name:
+    if not name:
         st.warning("Enter your name to continue.")
         return
-    if not photo:
-        st.warning("Take a photo to continue.")
-        return
-
-    with st.spinner("Checking your photo…"):
+    with st.spinner("Checking your profile…"):
+        roster = checked_roster()
+        if roster is None:
+            return
         try:
-            image = read_photo(photo)
-            sample = scan_selfie(image)
-            check_pose(pose, previous, sample)
-        except (OSError, Image.DecompressionBombError):
-            st.warning("Couldn’t read the photo. Please take a new one.")
-            return
-        except ValueError as exc:
-            st.warning(str(exc))
-            return
-
-        # Check duplicates at the start, then recheck all five samples together
-        # against a fresh roster before inserting. Avoid three full-table reads.
-        if signup and previous and not last:
-            previous.append(sample)
-            st.rerun()
-
-        try:
-            students = get_face_roster()
-            index = FaceIndex(students)
-        except Exception:
-            st.error("Couldn’t load the student list. Please try again.")
-            return
-        if index.invalid_ids:
-            st.error(
-                "Some face profiles couldn’t be checked. Ask your teacher for help."
-            )
-            return
-
-        result = index.match(sample.vector)
-        if signup and result.status != "unknown":
-            st.warning(
-                "Possible existing profile. Try Sign in or ask your teacher for help."
-            )
-            return
-        if not signup:
-            if result.status == "unknown":
-                st.info(
-                    "No profile matched. Retake your photo or select Sign up above."
-                )
-                return
-            if result.status != "matched" or (
-                previous and result.student_id != state["id"]
-            ):
-                st.warning("The match is uncertain. Retake the photo in even light.")
-                return
-            if not previous:
-                state["id"] = result.student_id
-                state["challenge"] = secrets.choice(("tilt", "side"))
-
-        if not last:
-            if not previous:
-                state["expires"] = monotonic() + (300 if signup else 90)
-            previous.append(sample)
-            st.rerun()
-
-        if not signup:
-            student = next(
-                s for s in students if int(s["student_id"]) == result.student_id
-            )
-            start_student_session(student)
-            return
-
-        try:
-            profile = enrollment_profile(
-                [s.vector for s in previous] + [sample.vector], index
-            )
+            profile = enrollment_profile([s.vector for s in samples], roster[1])
         except ValueError as exc:
             st.warning(str(exc))
             return
@@ -254,3 +291,52 @@ def capture_student(mode):
             )
             return
         start_student_session(created[0])
+
+
+def sign_in_with_photos(state):
+    previous = state["samples"]
+    step = len(previous)
+    pose = state.get("challenge", "front")
+    st.caption("Take two photos of just yourself. Follow the prompt for each photo.")
+    st.progress(step / 2, text=f"Photo {step + 1} of 2")
+    key = f"signin-{st.session_state.get('face_generation', 0)}-{step}"
+    with st.form(f"capture-{key}", enter_to_submit=False):
+        photo = st.camera_input(GUIDANCE[pose], key=f"photo-{key}")
+        submitted = st.form_submit_button(
+            "Sign in" if previous else "Continue", type="primary", width="stretch"
+        )
+    if previous and st.button("Start over", width="stretch"):
+        reset_capture()
+        st.rerun()
+    if not submitted:
+        return
+    if not photo:
+        st.warning("Take a photo to continue.")
+        return
+    with st.spinner("Checking your photo…"):
+        try:
+            sample = read_sample(photo, pose, previous)
+        except ValueError as exc:
+            st.warning(str(exc))
+            return
+        roster = checked_roster()
+        if roster is None:
+            return
+        students, index = roster
+        result = index.match(sample.vector)
+        if result.status == "unknown":
+            st.info("No profile matched. Retake your photo or select Sign up above.")
+            return
+        if result.status != "matched" or (
+            previous and result.student_id != state["id"]
+        ):
+            st.warning("The match is uncertain. Retake the photo in even light.")
+            return
+        if not previous:
+            state["id"] = result.student_id
+            state["challenge"] = secrets.choice(("tilt", "side"))
+            state["expires"] = monotonic() + 90
+            previous.append(sample)
+            st.rerun()
+        student = next(s for s in students if int(s["student_id"]) == result.student_id)
+        start_student_session(student)

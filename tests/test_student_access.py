@@ -70,7 +70,14 @@ class StudentAccessTest(unittest.TestCase):
         if frame is not None:
             self.scan.return_value = frame
         self.app.camera_input[0].set_value(self.photo)
-        self.app.form_submit_button[0].click().run()
+        if self.app.form_submit_button:
+            self.app.form_submit_button[0].click().run()
+        else:
+            self.app.run()
+        self.assertFalse(self.app.exception)
+
+    def click(self, label):
+        next(btn for btn in self.app.button if btn.label == label).click().run()
         self.assertFalse(self.app.exception)
 
     def test_choices_before_camera(self):
@@ -78,7 +85,9 @@ class StudentAccessTest(unittest.TestCase):
         self.assertFalse(self.app.camera_input)
         self.choose("Sign up")
         self.assertEqual(self.app.text_input[0].label, "Full name")
-        self.assertEqual(self.app.form_submit_button[0].label, "Continue")
+        self.assertFalse(self.app.form_submit_button)
+        self.assertFalse(self.app.file_uploader)
+        self.assertFalse(self.app.radio)
         self.choose("Sign in")
         self.assertFalse(self.app.text_input)
         self.assertFalse(self.app.audio_input)
@@ -104,11 +113,9 @@ class StudentAccessTest(unittest.TestCase):
     def test_registration_rejects_missing_fields_before_scanning(self):
         self.choose("Sign up")
         self.app.text_input[0].set_value("  ").run()
-        self.app.form_submit_button[0].click().run()
+        self.assertFalse(self.app.form_submit_button)
+        self.submit()
         self.assertIn("name", self.app.warning[0].value)
-        self.app.text_input[0].set_value("New student").run()
-        self.app.form_submit_button[0].click().run()
-        self.assertIn("photo", self.app.warning[0].value)
         self.scan.assert_not_called()
         self.create.assert_not_called()
 
@@ -138,8 +145,12 @@ class StudentAccessTest(unittest.TestCase):
         ]:
             self.submit(frame)
             self.create.assert_not_called()
-        self.assertEqual(len(self.app.audio_input), 1)
         self.submit(sample(0.9, nod=0.6))
+        self.assertEqual(len(self.app.audio_input), 1)
+        self.assertFalse(self.app.camera_input)
+        self.create.assert_not_called()
+        self.app.form_submit_button[0].click().run()
+        self.assertFalse(self.app.exception)
         self.create.assert_called_once_with(
             "New student",
             face_embedding=sample(1).vector.tolist(),
@@ -189,5 +200,85 @@ class StudentAccessTest(unittest.TestCase):
             self.submit(frame)
         self.roster.append({**self.new, "face_embedding": sample(1.6).vector})
         self.submit(sample(0.9, nod=0.6))
+        self.app.form_submit_button[0].click().run()
         self.create.assert_not_called()
         self.assertIn("existing profile", self.app.warning[0].value)
+
+    def reach_third_photo(self):
+        self.choose("Sign up")
+        self.submit(sample(1))
+        self.submit(sample(1.05, turn=0.2))
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 2)
+        self.assertIn("photo 2", self.app.camera_input[0].label)
+
+    def test_third_camera_restart_keeps_first_two_and_resumes(self):
+        self.reach_third_photo()
+        key = self.app.camera_input[0].key
+        self.click("Restart camera")
+        self.assertNotEqual(self.app.camera_input[0].key, key)
+        self.assertEqual(self.scan.call_count, 2)
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 2)
+        self.submit(sample(0.95, turn=-0.2))
+        self.assertIn("raise", self.app.camera_input[0].label)
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 3)
+
+    def test_third_wrong_side_and_center_clear_photo_without_reset(self):
+        self.reach_third_photo()
+        for frame, hint in [
+            (sample(1.1, turn=0.19), "opposite"),
+            (sample(1.09), "farther"),
+        ]:
+            key = self.app.camera_input[0].key
+            self.submit(frame)
+            self.assertIn(hint, self.app.warning[0].value)
+            self.assertNotEqual(self.app.camera_input[0].key, key)
+            self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 2)
+            self.assertIsNone(self.app.camera_input[0].value)
+        self.submit(sample(0.95, turn=-0.20))
+        self.assertFalse(self.app.warning)
+        self.assertIn("raise", self.app.camera_input[0].label)
+
+    def test_upload_third_photo_validates_person_and_finishes_registration(self):
+        self.reach_third_photo()
+        self.app.radio[0].set_value("Upload photo").run()
+        self.assertFalse(self.app.camera_input)
+        self.assertEqual(len(self.app.file_uploader), 1)
+        self.scan.return_value = sample(2, turn=-0.20)
+        self.app.file_uploader[0].set_value(self.photo).run()
+        self.assertIn("agree", self.app.warning[0].value)
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 2)
+        self.scan.return_value = sample(0.95, turn=-0.20)
+        self.app.file_uploader[0].set_value(self.photo).run()
+        self.assertFalse(self.app.exception)
+        self.assertFalse(self.app.file_uploader)
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 3)
+        self.submit(sample(1.1, nod=0.4))
+        self.submit(sample(0.9, nod=0.6))
+        self.create.assert_not_called()
+        self.app.form_submit_button[0].click().run()
+        self.assertFalse(self.app.exception)
+        self.create.assert_called_once()
+        self.assertEqual(self.app.session_state["student_data"], self.new)
+
+    def test_back_one_pose_and_retry_from_other_side(self):
+        self.reach_third_photo()
+        self.click("Retake previous photo")
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 1)
+        self.submit(sample(0.95, turn=-0.20))
+        self.submit(sample(1.05, turn=0.20))
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 3)
+        self.click("Start over")
+        self.assertFalse(self.app.session_state["face_steps"]["samples"])
+        self.create.assert_not_called()
+
+    def test_invalid_file_on_third_photo_keeps_camera_available(self):
+        self.reach_third_photo()
+        self.app.radio[0].set_value("Upload photo").run()
+        self.app.file_uploader[0].set_value(
+            ("invalid.jpg", b"broken", "image/jpeg")
+        ).run()
+        self.assertIn("readable", self.app.warning[0].value)
+        self.app.radio[0].set_value("Camera").run()
+        self.assertTrue(self.app.camera_input)
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 2)
+        self.assertEqual(self.scan.call_count, 2)
