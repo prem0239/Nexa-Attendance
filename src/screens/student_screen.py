@@ -3,8 +3,11 @@ from time import monotonic
 import streamlit as st
 from PIL import Image
 
+from src.analytics import saved_entries
+from src.components import reports
 from src.components.classroom import student_checkin
 from src.components.dialog_enroll import enroll_dialog
+from src.components.registration import student_profile
 from src.components.subject_card import subject_card
 from src.components.verification import student_verification
 from src.database.classroom import student_sessions
@@ -19,7 +22,12 @@ from src.pipelines.face_capture import GUIDANCE, POSES, check_pose
 from src.pipelines.face_matching import FaceIndex, enrollment_profile
 from src.pipelines.face_pipeline import read_photo, scan_selfie
 from src.pipelines.voice_pipeline import get_voice_embedding
-from src.ui.base_layout import auth_heading, dashboard_heading, empty_state
+from src.ui.base_layout import (
+    auth_heading,
+    dashboard_heading,
+    dashboard_nav,
+    empty_state,
+)
 
 
 @st.dialog("Leave this subject?")
@@ -68,6 +76,38 @@ def student_dashboard():
         student_verification(student_id, subject, active.get(subject_id))
         return
 
+    tab = dashboard_nav(
+        "student",
+        {
+            "subjects": ("Subjects", "menu_book"),
+            "reports": ("Reports", "monitoring"),
+            "calculator": ("Calculator", "calculate"),
+            "profile": ("Profile", "person"),
+        },
+    )
+    if tab == "profile":
+        student_profile(student)
+        return
+    if tab in ("calculator", "reports"):
+        try:
+            logs = get_student_attendance(student_id)
+            entries = saved_entries(logs, student=student)
+        except Exception:
+            st.error("Couldn’t load all of your attendance. Refresh and try again.")
+            st.button("Reload attendance")
+            return
+        if len(entries) != len(logs):
+            st.warning("Some older entries have no date or status and are excluded.")
+        if tab == "calculator":
+            reports.student_calculator(entries)
+        else:
+            reports.dashboard(
+                entries,
+                teacher=False,
+                owner=f"Student · {student['name']} (#{student_id})",
+            )
+        return
+
     with st.container(
         horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"
     ):
@@ -99,6 +139,8 @@ def student_dashboard():
         sessions = {}
     stats_map = {}
     for log in logs:
+        if log.get("is_present") is None or not log.get("timestamp"):
+            continue
         stats = stats_map.setdefault(log["subject_id"], {"total": 0, "attended": 0})
         stats["total"] += 1
         if log.get("is_present"):

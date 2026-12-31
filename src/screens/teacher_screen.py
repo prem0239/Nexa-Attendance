@@ -2,6 +2,8 @@ import time
 
 import streamlit as st
 
+from src.analytics import saved_entries
+from src.components import reports
 from src.components.classroom import clear_attendance, local_time, teacher_session
 from src.components.dialog_add_photo import add_photos_dialog
 from src.components.dialog_attendance_results import (
@@ -11,6 +13,7 @@ from src.components.dialog_attendance_results import (
 from src.components.dialog_create_subject import create_subject_dialog
 from src.components.dialog_share_subject import share_subject_dialog
 from src.components.dialog_voice_attendance import voice_attendance_dialog
+from src.components.registration import register_class
 from src.components.subject_card import subject_card
 from src.database.db import (
     check_teacher_exists,
@@ -22,7 +25,12 @@ from src.database.db import (
     teacher_login,
 )
 from src.pipelines.photo_attendance import prepare_review
-from src.ui.base_layout import auth_heading, dashboard_heading, empty_state
+from src.ui.base_layout import (
+    auth_heading,
+    dashboard_heading,
+    dashboard_nav,
+    empty_state,
+)
 
 
 def teacher_screen():
@@ -40,36 +48,36 @@ def teacher_screen():
 
 def teacher_dashboard():
     dashboard_heading("Teacher", st.session_state.teacher_data["name"])
-    sections = {
-        "take_attendance": (
-            "Attendance",
-            ":material/fact_check:",
-            teacher_tab_take_attendance,
-        ),
-        "manage_subjects": (
-            "Subjects",
-            ":material/menu_book:",
-            teacher_tab_manage_subjects,
-        ),
-        "attendance_records": (
-            "Records",
-            ":material/history:",
-            teacher_tab_attendance_records,
-        ),
-    }
-    active = st.session_state.setdefault("current_teacher_tab", "take_attendance")
-    with st.container(key="teacher-nav"):
-        for column, (tab, (label, icon, _)) in zip(st.columns(3), sections.items()):
-            if column.button(
-                label,
-                icon=icon,
-                width="stretch",
-                type="primary" if active == tab else "tertiary",
-            ):
-                st.session_state.current_teacher_tab = tab
-                st.rerun()
+    active = dashboard_nav(
+        "teacher",
+        {
+            "take_attendance": ("Attendance", "fact_check"),
+            "manage_subjects": ("Subjects", "menu_book"),
+            "attendance_records": ("Records", "history"),
+            "reports": ("Reports", "monitoring"),
+        },
+    )
+    {
+        "take_attendance": teacher_tab_take_attendance,
+        "manage_subjects": teacher_tab_manage_subjects,
+        "attendance_records": teacher_tab_attendance_records,
+        "reports": teacher_reports,
+    }[active]()
 
-    sections[active][2]()
+
+def teacher_reports():
+    teacher = st.session_state.teacher_data
+    teacher_id = teacher["teacher_id"]
+    try:
+        rows = get_attendance_for_teacher(teacher_id, details=True)
+        entries = saved_entries(rows, teacher_id=teacher_id)
+    except Exception:
+        st.error("Couldn’t load complete attendance reports. Refresh and try again.")
+        st.button("Reload reports")
+        return
+    if len(rows) != len(entries):
+        st.warning("Some older entries have no date or status and are excluded.")
+    reports.dashboard(entries, teacher=True, owner=f"Teacher · {teacher['name']}")
 
 
 def teacher_tab_take_attendance():
@@ -242,6 +250,13 @@ def teacher_tab_manage_subjects():
                 width="stretch",
             ):
                 share_subject_dialog(subject["name"], subject["subject_code"])
+            if st.button(
+                "Register from Excel",
+                key=f"batch-{subject['subject_id']}",
+                icon=":material/table_view:",
+                width="stretch",
+            ):
+                register_class(subject)
 
 
 def teacher_tab_attendance_records():
@@ -276,15 +291,19 @@ def teacher_tab_attendance_records():
                 "time": local_time(stamp) if stamp else "—",
                 "total": 0,
                 "present": 0,
+                "late": 0,
             },
         )
         group["total"] += 1
         group["present"] += int(bool(row["is_present"]))
+        group["late"] += int(bool(row.get("is_late")))
     st.dataframe(
         [
             {
                 "Subject": g["name"],
-                "Present": f"{g['present']} of {g['total']}",
+                "Attended": f"{g['present']} of {g['total']}",
+                "Late": g["late"],
+                "Absent": g["total"] - g["present"],
                 "Date and time": g["time"],
                 "Code": g["code"],
             }
@@ -314,8 +333,16 @@ def teacher_tab_attendance_records():
                 {
                     "ID": r["student_id"],
                     "Name": (r["students"] or {}).get("name", "—"),
-                    "Status": "Present" if r["is_present"] else "Absent",
-                    "Source": "Saved present" if r["is_present"] else "Saved absent",
+                    "Status": "Late"
+                    if r.get("is_late")
+                    else "Present"
+                    if r["is_present"]
+                    else "Absent",
+                    "Source": "Saved late"
+                    if r.get("is_late")
+                    else "Saved present"
+                    if r["is_present"]
+                    else "Saved absent",
                 }
                 for r in saved
             ]

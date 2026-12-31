@@ -4,7 +4,7 @@ import base64
 from io import BytesIO
 from unittest import TestCase
 from unittest.mock import patch
-from uuid import uuid4
+from uuid import UUID, uuid4
 
 import numpy as np
 from PIL import Image, ImageOps
@@ -65,10 +65,16 @@ class CheckinTest(TestCase):
             self.verify([view(), view(0.2), view(mouth=0.2), view()], student_id=3)
 
     def test_scan_real_qr_and_mirrored_view(self):
-        token = uuid4()
-        im = Image.open(BytesIO(checkin.make_qr(str(token))))
-        for image in [im, ImageOps.mirror(im), im.rotate(90)]:
-            self.assertEqual(checkin.read_code({"frame": frame(image)}), str(token))
+        # Printed patterns that previously failed on clean JPEG frames.
+        for token in (
+            UUID("0bfcf90c-b295-42cd-8ba0-cfeaa9a505de"),
+            UUID("a686c9c7-ea43-4f57-bc07-1fa232607014"),
+            UUID("db7fe13c-ae54-4b7f-9cd6-7bf09e81ef6a"),
+            uuid4(),
+        ):
+            im = Image.open(BytesIO(checkin.make_qr(str(token))))
+            for image in [im, ImageOps.mirror(im), im.rotate(90)]:
+                self.assertEqual(checkin.read_code({"frame": frame(image)}), str(token))
         self.assertEqual(
             checkin.read_code({"code": "NEXA3:" + token.hex.upper()}), str(token)
         )

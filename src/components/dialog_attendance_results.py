@@ -1,3 +1,4 @@
+from collections import Counter
 from uuid import uuid4
 
 import streamlit as st
@@ -20,15 +21,16 @@ def review_editor(
         disabled=["Name", "ID", "Source"],
         column_config={
             "Status": st.column_config.SelectboxColumn(
-                "Status", options=["Review", "Present", "Absent"], required=True
+                "Status", options=["Review", "Present", "Late", "Absent"], required=True
             )
         },
     )
-    counts = [
-        sum(row["Status"] == status for row in edited)
-        for status in ("Present", "Absent", "Review")
-    ]
-    st.write(f"{counts[0]} present · {counts[1]} absent · {counts[2]} to review")
+    counts = Counter(row["Status"] for row in edited)
+    st.write(
+        f"{counts['Present']} present · {counts['Late']} late · "
+        f"{counts['Absent']} absent · {counts['Review']} to review"
+    )
+    st.caption("Late counts as attended. Check each status before saving.")
     is_edit = mode == "edit"
     cancel, save = st.columns(2)
     if cancel.button(discard, width="stretch"):
@@ -39,7 +41,7 @@ def review_editor(
         "Save corrections" if is_edit else "Save attendance",
         type="primary",
         width="stretch",
-        disabled=bool(counts[2]) or not rows,
+        disabled=bool(counts["Review"]) or not rows,
     ):
         try:
             logs = confirmed_logs(rows, edited, subject_id)

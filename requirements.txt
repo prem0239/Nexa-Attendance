@@ -1,4 +1,4 @@
-streamlit
+streamlit>=1.69,<2
 numpy
 pandas
 opencv-python-headless>=4.10,<5
@@ -11,3 +11,7 @@ segno
 pillow>=10.1
 librosa
 resemblyzer
+openpyxl>=3.1.5,<4
+defusedxml>=0.7.1,<1
+reportlab>=4.4,<5
+zxing-cpp>=3.2.3,<4

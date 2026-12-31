@@ -151,21 +151,27 @@ def get_student_attendance(student_id):
     return _attendance_pages(
         lambda: (
             supabase.table("attendance_logs")
-            .select("id, subject_id, is_present", count="exact")
+            .select(
+                "id,timestamp,subject_id,student_id,session_id,is_present,is_late,"
+                "subjects!inner(name,subject_code,section)",
+                count="exact",
+            )
             .eq("student_id", student_id)
         )
     )
 
 
-def get_attendance_for_teacher(teacher_id):
+def get_attendance_for_teacher(teacher_id, *, details=False):
+    fields = (
+        "id,timestamp,subject_id,session_id,student_id,is_present,is_late,"
+        "subjects!inner(name,subject_code,section,teacher_id)"
+    )
+    if details:
+        fields += ",students(name,enrollment_number)"
     return _attendance_pages(
         lambda: (
             supabase.table("attendance_logs")
-            .select(
-                "id,timestamp,subject_id,session_id,student_id,is_present,"
-                "subjects!inner(name,subject_code,teacher_id)",
-                count="exact",
-            )
+            .select(fields, count="exact")
             .eq("subjects.teacher_id", teacher_id)
         )
     )
@@ -176,7 +182,7 @@ def get_saved_roll(teacher_id, subject_id, session_id):
         lambda: (
             supabase.table("attendance_logs")
             .select(
-                "id,student_id,is_present,students(name),subjects!inner(teacher_id),"
+                "id,student_id,is_present,is_late,students(name),subjects!inner(teacher_id),"
                 "attendance_sessions!inner(revision)",
                 count="exact",
             )
@@ -219,3 +225,52 @@ def get_face_roster(subject_id=None, *, include_faces=True):
             return list(rows.values())
         if not page.data:
             raise ValueError("Incomplete roster")
+
+
+def get_profile(student_id):
+    return (
+        supabase.table("students")
+        .select("enrollment_number,semester,department")
+        .eq("student_id", student_id)
+        .single()
+        .execute()
+        .data
+    )
+
+
+def save_profile(student_id, number, semester, department):
+    result = (
+        supabase.table("students")
+        .update({"enrollment_number": number, "semester": semester, "department": department})
+        .eq("student_id", student_id)
+        .select("student_id")
+        .execute()
+    )
+    return result.data == [{"student_id": student_id}]
+
+
+def invite_students(teacher_id, subject_id, numbers):
+    return supabase.rpc("classroom_invite", {
+        "p_teacher": teacher_id, "p_subject": subject_id, "p_numbers": numbers
+    }).execute().data["invites"]
+
+
+def accept_registration(student_id, subject_id, code):
+    return supabase.rpc("classroom_accept", {
+        "p_student": student_id, "p_subject": subject_id, "p_code": code
+    }).execute().data
+
+
+def reports_available():
+    """Check schema and joins without reading an account. Log IDs are primary keys."""
+    response = (
+        supabase.table("attendance_logs")
+        .select(
+            "is_late,students(enrollment_number,semester,department),"
+            "subjects!inner(teacher_id,subject_code)"
+        )
+        .is_("id", "null")
+        .limit(1)
+        .execute()
+    )
+    return response.data == []

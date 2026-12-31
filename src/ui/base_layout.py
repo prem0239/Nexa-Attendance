@@ -31,3 +31,21 @@ def empty_state(title, description):
         f'<div class="empty-state"><h3>{escape(title)}</h3>'
         f"<p>{escape(description)}</p></div>"
     )
+
+
+def dashboard_nav(role, sections):
+    key = f"current_{role}_tab"
+    active = st.session_state.setdefault(key, next(iter(sections)))
+    with st.container(key=f"{role}-nav"):
+        for column, (tab, (label, icon)) in zip(
+            st.columns(len(sections)), sections.items()
+        ):
+            if column.button(
+                label,
+                icon=f":material/{icon}:",
+                width="stretch",
+                type="primary" if active == tab else "tertiary",
+            ):
+                st.session_state[key] = tab
+                st.rerun()
+    return active

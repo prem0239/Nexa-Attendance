@@ -77,14 +77,18 @@ def confirmed_logs(rows, edited, subject_id):
     for original, decision in zip(rows, edited):
         if original["ID"] != decision["ID"] or decision["Status"] not in (
             "Present",
+            "Late",
             "Absent",
         ):
-            raise ValueError("Confirm each student as present or absent before saving.")
+            raise ValueError(
+                "Confirm each student as present, late or absent before saving."
+            )
         logs.append(
             {
                 "student_id": original["ID"],
                 "subject_id": subject_id,
-                "is_present": decision["Status"] == "Present",
+                "is_present": decision["Status"] != "Absent",
+                "is_late": decision["Status"] == "Late",
             }
         )
     return logs

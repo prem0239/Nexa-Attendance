@@ -2,6 +2,8 @@ from html import escape
 
 import streamlit as st
 
+from src.analytics import percentage
+
 
 def subject_card(subject, attendance=None):
     """Render the details above each subject's native action button."""
@@ -16,11 +18,11 @@ def subject_card(subject, attendance=None):
         )
     elif attendance["total"]:
         attended, total = attendance["attended"], attendance["total"]
-        percent = round(100 * attended / total)
+        percent = percentage(attended, total)
         details = (
             '<div class="subject-stats">'
             f"<span>Attended <b>{attended} of {total}</b> classes</span>"
-            f"<b>{percent}%</b></div>"
+            f"<b>{percent}</b></div>"
             f'<progress aria-label="Attendance" value="{attended}" max="{total}"></progress>'
         )
     else:

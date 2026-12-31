@@ -92,6 +92,26 @@ def cancel_dialog(teacher_id, session_id):
         _change(classroom.close_session, teacher_id, session_id, cancel=True)
 
 
+@st.fragment(run_every=10)
+def live_checkins(teacher_id, subject_id, session_id, total):
+    """Refresh pending submissions without interrupting photos or the QR display."""
+    try:
+        current = classroom.current_session(teacher_id, subject_id)
+    except Exception:
+        st.caption("Couldn’t refresh check-ins. Retrying in 10 seconds.")
+        return
+    if not current or current["id"] != session_id or not current["open"]:
+        st.rerun(scope="app")
+        return
+    count = len(current["checkins"])
+    size = current.get("roster_size", total)
+    st.subheader(f"Check-in open · {count} of {size} checked in")
+    st.progress(
+        min(1.0, count / max(1, size)),
+        text=f"{max(0, size - count)} still to check in · Updates every 10 seconds",
+    )
+
+
 def teacher_session(teacher_id, subject_id, total):
     try:
         session = classroom.current_session(teacher_id, subject_id)
@@ -182,13 +202,15 @@ def teacher_session(teacher_id, subject_id, total):
                 )
             return None
 
-        title = "Check-in open" if session["open"] else "Ready for review"
-        st.subheader(f"{title} · {len(session['checkins'])} of {total} checked in")
         if session["open"]:
+            live_checkins(teacher_id, subject_id, session["id"], total)
             st.caption(
                 f"Closes {local_time(session['closes_at'])}. Close early to review the roster now."
             )
         else:
+            st.subheader(
+                f"Ready for review · {len(session['checkins'])} of {total} checked in"
+            )
             st.caption(
                 f"Started {local_time(session['opened_at'])}. Review with or without class photos."
             )

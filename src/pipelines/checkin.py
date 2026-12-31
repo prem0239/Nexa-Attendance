@@ -8,9 +8,9 @@ import re
 import secrets
 from uuid import UUID
 
-import cv2
 import numpy as np
 import segno
+import zxingcpp
 from PIL import Image, ImageOps
 
 from src.pipelines.face_matching import MAX_DISTANCE, FaceIndex
@@ -117,15 +117,12 @@ def read_code(payload):
     text = payload.get("code")
     if "frame" in payload:
         image = camera_frame(payload["frame"])
-        gray = cv2.cvtColor(np.asarray(image), cv2.COLOR_RGB2GRAY)
-        detector = cv2.QRCodeDetector()
-        text = ""
+        # ZXing handles rotated and mirrored QR modules in the camera fallback.
+        # Only the class token format below may be passed to the database.
         try:
-            for view in (gray, cv2.flip(gray, 1)):
-                text, _, _ = detector.detectAndDecode(view)
-                if text:
-                    break
-        except (cv2.error, UnicodeDecodeError):
+            symbol = zxingcpp.read_barcode(image, formats=zxingcpp.BarcodeFormat.QRCode)
+            text = symbol.bytes.decode("ascii") if symbol else ""
+        except (RuntimeError, ValueError):
             text = ""
     match = CODE_PATTERN.fullmatch(text) if isinstance(text, str) else None
     if not match:

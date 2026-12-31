@@ -4,6 +4,7 @@ import streamlit as st
 
 from src.components.verification import capture
 from src.database.classroom import classroom_available
+from src.database.db import reports_available
 from src.ui.base_layout import MARK
 
 
@@ -23,6 +24,11 @@ def portal_guide():
         "rotating classroom QR. Some classes also require a one-time location check. "
         "Your teacher reviews each check-in before saving."
     )
+    st.write(
+        "Open Reports for your calendar, attendance trends and downloads. "
+        "Use Calculator to see how many classes to attend or miss for your target. "
+        "Add your enrollment number in Profile before using a private registration code."
+    )
     st.subheader("Teachers")
     st.write(
         "Sign in or create an account. Add a subject and share its code or "
@@ -31,6 +37,11 @@ def portal_guide():
         "Use Close check-in to review students alongside optional class photos. "
         "Correct each status before saving. Use Records to correct a saved session. "
         "You can also take attendance directly with photos, voice or a manual roll call."
+    )
+
+    st.write(
+        "Use Subjects → Register from Excel for batch invitations. Mark late arrivals during review. "
+        "Open Reports for individual history, a shortage list and PDF, Excel and CSV downloads."
     )
 
     if st.button("Check connection", icon=":material/wifi:"):
@@ -43,6 +54,14 @@ def portal_guide():
             capture("support", "classroom-device-support")
         else:
             st.warning("Classroom check-in is unavailable. Try again shortly.")
+        try:
+            reports_ready = reports_available()
+        except Exception:
+            reports_ready = False
+        if reports_ready:
+            st.success("Attendance reports are connected.")
+        else:
+            st.warning("Reports are unavailable. Try again shortly.")
 
 
 def header(role):
@@ -79,6 +98,7 @@ def header(role):
                     "review_context",
                     "photo_widget_gen",
                     "current_teacher_tab",
+                    "current_student_tab",
                     "voice_attendance_results",
                 ):
                     st.session_state.pop(key, None)

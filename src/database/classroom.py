@@ -115,7 +115,11 @@ def create_attendance(logs, *, teacher_id, session_id, mode, revision=None):
     if not logs or any(log["subject_id"] != logs[0]["subject_id"] for log in logs):
         raise ClassroomError(_ERRORS["invalid"])
     decisions = [
-        {"student_id": log["student_id"], "is_present": log["is_present"]}
+        {
+            "student_id": log["student_id"],
+            "is_present": log["is_present"],
+            **({"is_late": True} if log.get("is_late") else {}),
+        }
         for log in logs
     ]
     return _command(

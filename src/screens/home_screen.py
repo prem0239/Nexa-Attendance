@@ -1,6 +1,12 @@
 import streamlit as st
 
+from src.components.reports import calculator
 from src.ui.base_layout import UI_DIR
+
+
+@st.dialog("Plan your attendance", width="large")
+def public_calculator():
+    calculator()
 
 
 def portal_card(role, description):
@@ -36,3 +42,8 @@ def home_screen():
                 "teacher",
                 "Open a session, review class photos or voice roll calls, and correct records.",
             )
+        with st.container(key="welcome-calc", horizontal_alignment="center"):
+            if st.button(
+                "Attendance calculator", icon=":material/calculate:", type="tertiary"
+            ):
+                public_calculator()

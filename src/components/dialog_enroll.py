@@ -1,6 +1,13 @@
+from uuid import UUID
+
 import streamlit as st
 
-from src.database.db import enroll_student_to_subject, find_subject_by_code, is_enrolled
+from src.database.db import (
+    accept_registration,
+    enroll_student_to_subject,
+    find_subject_by_code,
+    is_enrolled,
+)
 from src.subject_codes import SubjectCodeError, code_from_input
 
 
@@ -41,6 +48,11 @@ def enroll_dialog():
     )
     with st.form("join-subject", border=False):
         value = st.text_input("Subject code or invitation link", placeholder="CS101")
+        ticket = st.text_input(
+            "Private registration code (optional)",
+            type="password",
+            help="For Excel invitations only. Save the matching enrollment number in Profile first.",
+        )
         join = st.form_submit_button("Join subject", type="primary", width="stretch")
     if not join:
         return
@@ -51,5 +63,27 @@ def enroll_dialog():
         return
     student_id = st.session_state.student_data["student_id"]
     subject = check_invitation(code, student_id)
-    if subject and join_subject(student_id, subject):
+    if not subject:
+        return
+    if ticket.strip():
+        try:
+            code = str(UUID(ticket.strip()))
+        except ValueError:
+            st.warning("Enter the full registration code from your teacher.")
+            return
+        try:
+            result = accept_registration(student_id, subject["subject_id"], code)
+        except Exception:
+            st.error(
+                "Couldn’t confirm registration. Check My subjects before trying again."
+            )
+            return
+        if result != "joined":
+            st.warning(
+                "Check the enrollment number in Profile and both codes. Invitations expire after 14 days and can only be used once."
+            )
+            return
+        st.toast("You’ve joined the subject.")
+        st.rerun()
+    elif join_subject(student_id, subject):
         st.rerun()
