@@ -1,4 +1,6 @@
-import numpy as np
+import secrets
+from time import monotonic
+
 import streamlit as st
 from PIL import Image
 
@@ -6,16 +8,14 @@ from src.components.dialog_enroll import enroll_dialog
 from src.components.subject_card import subject_card
 from src.database.db import (
     create_student,
-    get_all_students,
+    get_face_roster,
     get_student_attendance,
     get_student_subjects,
     unenroll_student_to_subject,
 )
-from src.pipelines.face_pipeline import (
-    get_face_embeddings,
-    match_face_embeddings,
-    train_classifier,
-)
+from src.pipelines.face_capture import GUIDANCE, POSES, check_pose
+from src.pipelines.face_matching import FaceIndex, enrollment_profile
+from src.pipelines.face_pipeline import read_photo, scan_selfie
 from src.pipelines.voice_pipeline import get_voice_embedding
 from src.ui.base_layout import auth_heading, dashboard_heading, empty_state
 
@@ -97,91 +97,160 @@ def student_screen():
             width="stretch",
             key="student-access",
         )
-        if mode == "Sign in":
-            sign_in_student()
-        elif mode == "Sign up":
-            register_student()
-
-
-def check_photo(photo):
-    if not photo:
-        st.warning("Take a photo to continue.")
-        return None, None
-
-    with st.spinner("Checking your photo…"):
-        with Image.open(photo) as image:
-            embeddings = get_face_embeddings(np.array(image.convert("RGB")))
-        if not embeddings:
-            st.warning("No face found. Try again in brighter light and face the camera.")
-            return None, None
-        if len(embeddings) > 1:
-            st.warning("Retake the photo with only you in the frame.")
-            return None, None
-        detected, _, _ = match_face_embeddings(embeddings)
-        return embeddings[0], next(iter(detected), None)
+        if mode:
+            capture_student(mode)
+        elif "face_steps" in st.session_state:
+            reset_capture()
 
 
 def start_student_session(student):
+    reset_capture()
     st.session_state.is_logged_in = True
     st.session_state.user_role = "student"
-    st.session_state.student_data = student
+    # Do not carry biometric descriptors into the dashboard session.
+    st.session_state.student_data = {
+        key: student[key] for key in ("student_id", "name")
+    }
     st.rerun()
 
 
-def sign_in_student():
-    photo = st.camera_input("Take a photo of yourself to sign in", key="signin-photo")
-    if not photo:
-        return
+def reset_capture():
+    st.session_state.pop("face_steps", None)
+    st.session_state.face_generation = st.session_state.get("face_generation", 0) + 1
 
-    embedding, student_id = check_photo(photo)
-    if embedding is None:
-        return
-    if student_id is None:
-        st.info("No profile matched. Retake your photo or select Sign up above.")
-        return
 
-    student = next(
-        (s for s in get_all_students() if s["student_id"] == student_id), None
+def capture_student(mode):
+    signup = mode == "Sign up"
+    state = st.session_state.get("face_steps")
+    if state and (state["mode"] != mode or monotonic() > state["expires"]):
+        if state["mode"] == mode and state["samples"]:
+            st.info("Photo session expired. Please start again.")
+        reset_capture()
+    state = st.session_state.setdefault(
+        "face_steps", {"mode": mode, "samples": [], "expires": float("inf")}
     )
-    if student:
-        start_student_session(student)
-    else:
-        st.warning("Couldn’t load your profile. Please try again.")
-
-
-def register_student():
-    with st.form("student-registration", border=False, enter_to_submit=False):
-        name = st.text_input("Full name", placeholder="Your name").strip()
-        photo = st.camera_input("Take a photo of just your face", key="signup-photo")
-        with st.expander("Voice sample (optional)"):
-            st.caption(
-                "For voice attendance, say “I’m present” followed by your name."
-            )
-            audio = st.audio_input("Record your voice", label_visibility="collapsed")
-        submitted = st.form_submit_button(
-            "Create account", type="primary", width="stretch"
+    previous = state["samples"]
+    step = len(previous)
+    total = len(POSES) if signup else 2
+    pose = POSES[step] if signup else state.get("challenge", "front")
+    last = step == total - 1
+    if signup:
+        name = st.text_input(
+            "Full name", placeholder="Your name", key="face-name"
+        ).strip()
+        st.caption(
+            "Five views create one face profile. Camera photos are not saved to the database."
         )
-
+    else:
+        st.caption(
+            "Take two photos of just yourself. Follow the prompt for each photo."
+        )
+    st.progress(step / total, text=f"Photo {step + 1} of {total}")
+    key = f"{mode}-{st.session_state.get('face_generation', 0)}-{step}"
+    with st.form(f"capture-{key}", enter_to_submit=False):
+        photo = st.camera_input(GUIDANCE[pose], key=f"photo-{key}")
+        audio = None
+        if signup and last:
+            with st.expander("Voice sample (optional)"):
+                st.caption(
+                    "For voice attendance, say “I’m present” followed by your name."
+                )
+                audio = st.audio_input("Record your voice", key=f"audio-{key}")
+        label = ("Create account" if signup else "Sign in") if last else "Continue"
+        submitted = st.form_submit_button(label, type="primary", width="stretch")
+    if previous and st.button("Start over", width="stretch"):
+        reset_capture()
+        st.rerun()
     if not submitted:
         return
-    if not name:
+    if signup and not name:
         st.warning("Enter your name to continue.")
         return
-
-    embedding, student_id = check_photo(photo)
-    if embedding is None:
-        return
-    if student_id is not None:
-        st.warning("This face matches an existing profile. Select Sign in above.")
+    if not photo:
+        st.warning("Take a photo to continue.")
         return
 
-    with st.spinner("Creating your profile…"):
-        voice = get_voice_embedding(audio.getvalue()) if audio else None
-        students = create_student(
-            name, face_embedding=embedding.tolist(), voice_embedding=voice
-        )
-        if not students:
-            st.error("Couldn’t create your profile. Please try again.")
+    with st.spinner("Checking your photo…"):
+        try:
+            image = read_photo(photo)
+            sample = scan_selfie(image)
+            check_pose(pose, previous, sample)
+        except (OSError, Image.DecompressionBombError):
+            st.warning("Couldn’t read the photo. Please take a new one.")
             return
-        train_classifier()
-        start_student_session(students[0])
+        except ValueError as exc:
+            st.warning(str(exc))
+            return
+
+        # Check duplicates at the start, then recheck all five samples together
+        # against a fresh roster before inserting. Avoid three full-table reads.
+        if signup and previous and not last:
+            previous.append(sample)
+            st.rerun()
+
+        try:
+            students = get_face_roster()
+            index = FaceIndex(students)
+        except Exception:
+            st.error("Couldn’t load the student list. Please try again.")
+            return
+        if index.invalid_ids:
+            st.error(
+                "Some face profiles couldn’t be checked. Ask your teacher for help."
+            )
+            return
+
+        result = index.match(sample.vector)
+        if signup and result.status != "unknown":
+            st.warning(
+                "Possible existing profile. Try Sign in or ask your teacher for help."
+            )
+            return
+        if not signup:
+            if result.status == "unknown":
+                st.info(
+                    "No profile matched. Retake your photo or select Sign up above."
+                )
+                return
+            if result.status != "matched" or (
+                previous and result.student_id != state["id"]
+            ):
+                st.warning("The match is uncertain. Retake the photo in even light.")
+                return
+            if not previous:
+                state["id"] = result.student_id
+                state["challenge"] = secrets.choice(("tilt", "side"))
+
+        if not last:
+            if not previous:
+                state["expires"] = monotonic() + (300 if signup else 90)
+            previous.append(sample)
+            st.rerun()
+
+        if not signup:
+            student = next(
+                s for s in students if int(s["student_id"]) == result.student_id
+            )
+            start_student_session(student)
+            return
+
+        try:
+            profile = enrollment_profile(
+                [s.vector for s in previous] + [sample.vector], index
+            )
+        except ValueError as exc:
+            st.warning(str(exc))
+            return
+        voice = get_voice_embedding(audio.getvalue()) if audio else None
+        try:
+            created = create_student(
+                name, face_embedding=profile.tolist(), voice_embedding=voice
+            )
+        except Exception:
+            created = None
+        if not created:
+            st.error(
+                "Couldn’t confirm registration. Try Sign in before registering again."
+            )
+            return
+        start_student_session(created[0])

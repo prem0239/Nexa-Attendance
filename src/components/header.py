@@ -9,9 +9,9 @@ from src.ui.base_layout import MARK
 def portal_guide():
     st.subheader("Students")
     st.write(
-        "Choose Sign up to enter your name, take a face photo and create your "
+        "Choose Sign up to enter your name, take five guided photos and create your "
         "account. A voice sample is optional. If you already have a profile, "
-        "choose Sign in and take a photo of yourself."
+        "choose Sign in and follow both camera prompts."
     )
     st.write(
         "Use the subject code or QR link from your teacher to enroll. "
@@ -21,7 +21,7 @@ def portal_guide():
     st.write(
         "Sign in or create an account. Add a subject and share its code or "
         "QR link with your class. Once students enroll, use class photos "
-        "or a voice recording to take attendance. Review the results before saving."
+        "or a voice recording to take attendance. Resolve any unconfirmed names before saving."
     )
 
 
@@ -49,10 +49,18 @@ def header(role):
             ):
                 st.session_state.is_logged_in = False
                 del st.session_state[f"{role}_data"]
+                for key in (
+                    "face_steps",
+                    "attendance_images",
+                    "photo_subject",
+                    "voice_attendance_results",
+                ):
+                    st.session_state.pop(key, None)
                 st.rerun()
         elif st.button(
             "Back", icon=":material/arrow_back:", shortcut="control+backspace"
         ):
+            st.session_state.pop("face_steps", None)
             st.session_state.login_type = None
             st.session_state.pop("teacher_login_type", None)
             if "join_code" in st.query_params:

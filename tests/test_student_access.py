@@ -1,4 +1,4 @@
-"""Student portal regression tests. No camera or Supabase credentials required."""
+"""Exercise the Streamlit student workflow without a live camera or database."""
 
 import io
 import sys
@@ -8,6 +8,14 @@ from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image
 from streamlit.testing.v1 import AppTest
+
+from src.pipelines.face_pipeline import Sample
+
+
+def sample(x, tilt=0, turn=0, nod=0.5):
+    vector = np.zeros(128)
+    vector[:2] = [1, x]
+    return Sample(vector, tilt, turn, nod)
 
 
 class StudentAccessTest(unittest.TestCase):
@@ -24,46 +32,43 @@ class StudentAccessTest(unittest.TestCase):
         )
 
     def setUp(self):
-        from src.pipelines import face_pipeline
         from src.screens import student_screen
 
         self.known = {"student_id": 1, "name": "Returning student"}
         self.new = {"student_id": 2, "name": "New student"}
-        embeddings = [np.zeros(128)]
-        self.enterContext(
-            patch.object(
-                face_pipeline,
-                "get_trained_model",
-                return_value={"clf": None, "X": embeddings, "y": [1]},
-            )
-        )
+        self.roster = [{**self.known, "face_embedding": sample(0).vector.tolist()}]
+        self.scan = Mock(return_value=sample(0))
+        self.create = Mock(return_value=[self.new])
         self.enterContext(
             patch.multiple(
                 student_screen,
-                get_face_embeddings=Mock(return_value=embeddings),
-                get_all_students=Mock(return_value=[self.known]),
-                create_student=Mock(return_value=[self.new]),
+                scan_selfie=self.scan,
+                get_face_roster=Mock(return_value=self.roster),
+                create_student=self.create,
                 get_student_subjects=Mock(return_value=[]),
                 get_student_attendance=Mock(return_value=[]),
-                train_classifier=Mock(),
             )
         )
-        self.create = student_screen.create_student
-        self.scan = student_screen.get_face_embeddings
+        self.enterContext(
+            patch.object(student_screen.secrets, "choice", return_value="tilt")
+        )
         image = io.BytesIO()
         Image.new("RGB", (4, 4)).save(image, format="JPEG")
         self.photo = ("test.jpg", image.getvalue(), "image/jpeg")
         self.app = AppTest.from_string(
-            "from src.screens.student_screen import student_screen\nstudent_screen()"
+            "from src.screens.student_screen import student_screen\nstudent_screen()",
+            default_timeout=10,
         ).run()
 
     def choose(self, mode):
         self.app.segmented_control[0].set_value(mode).run()
         self.assertFalse(self.app.exception)
+        if mode == "Sign up":
+            self.app.text_input[0].set_value("  New student  ").run()
 
-    def sign_up(self):
-        self.choose("Sign up")
-        self.app.text_input[0].set_value("  New student  ")
+    def submit(self, frame=None):
+        if frame is not None:
+            self.scan.return_value = frame
         self.app.camera_input[0].set_value(self.photo)
         self.app.form_submit_button[0].click().run()
         self.assertFalse(self.app.exception)
@@ -73,7 +78,7 @@ class StudentAccessTest(unittest.TestCase):
         self.assertFalse(self.app.camera_input)
         self.choose("Sign up")
         self.assertEqual(self.app.text_input[0].label, "Full name")
-        self.assertEqual(self.app.form_submit_button[0].label, "Create account")
+        self.assertEqual(self.app.form_submit_button[0].label, "Continue")
         self.choose("Sign in")
         self.assertFalse(self.app.text_input)
         self.assertFalse(self.app.audio_input)
@@ -81,51 +86,108 @@ class StudentAccessTest(unittest.TestCase):
 
     def test_sign_in_existing_student(self):
         self.choose("Sign in")
-        self.app.camera_input[0].set_value(self.photo).run()
+        self.submit()
+        self.assertNotIn("student_data", self.app.session_state)
+        self.assertIn("Tilt", self.app.camera_input[0].label)
+        self.submit(sample(0.08, tilt=17))
         self.assertEqual(self.app.session_state["student_data"], self.known)
+        self.assertNotIn("face_steps", self.app.session_state)
         self.create.assert_not_called()
 
     def test_sign_in_unknown_face_never_creates_a_profile(self):
-        self.scan.return_value = [np.ones(128)]
         self.choose("Sign in")
-        self.app.camera_input[0].set_value(self.photo).run()
+        self.submit(sample(1))
         self.assertIn("Sign up", self.app.info[0].value)
         self.assertNotIn("student_data", self.app.session_state)
         self.create.assert_not_called()
 
     def test_registration_rejects_missing_fields_before_scanning(self):
         self.choose("Sign up")
-        self.app.text_input[0].set_value("  ")
+        self.app.text_input[0].set_value("  ").run()
         self.app.form_submit_button[0].click().run()
         self.assertIn("name", self.app.warning[0].value)
-        self.app.text_input[0].set_value("New student")
+        self.app.text_input[0].set_value("New student").run()
         self.app.form_submit_button[0].click().run()
         self.assertIn("photo", self.app.warning[0].value)
         self.scan.assert_not_called()
         self.create.assert_not_called()
 
     def test_registration_requires_exactly_one_face(self):
-        self.scan.return_value = []
-        self.sign_up()
+        self.scan.side_effect = [ValueError("No face"), ValueError("only you")]
+        self.choose("Sign up")
+        self.submit()
         self.assertIn("No face", self.app.warning[0].value)
-        self.scan.return_value = [np.ones(128), np.zeros(128)]
-        self.app.form_submit_button[0].click().run()
+        self.submit()
         self.assertIn("only you", self.app.warning[0].value)
         self.create.assert_not_called()
 
     def test_registration_does_not_log_in_or_duplicate_known_face(self):
-        self.sign_up()
+        self.choose("Sign up")
+        self.submit()
         self.assertIn("Sign in", self.app.warning[0].value)
         self.assertNotIn("student_data", self.app.session_state)
         self.create.assert_not_called()
 
-    def test_registration_with_one_new_face_and_no_voice(self):
-        self.scan.return_value = [np.ones(128)]
-        self.sign_up()
+    def test_registration_five_poses_no_voice(self):
+        self.choose("Sign up")
+        for frame in [
+            sample(1),
+            sample(1.05, turn=0.2),
+            sample(0.95, turn=-0.2),
+            sample(1.1, nod=0.4),
+        ]:
+            self.submit(frame)
+            self.create.assert_not_called()
+        self.assertEqual(len(self.app.audio_input), 1)
+        self.submit(sample(0.9, nod=0.6))
         self.create.assert_called_once_with(
-            "New student", face_embedding=[1.0] * 128, voice_embedding=None
+            "New student",
+            face_embedding=sample(1).vector.tolist(),
+            voice_embedding=None,
         )
-        self.scan.assert_called_once()
         self.assertEqual(self.app.session_state["student_data"], self.new)
         self.assertEqual(self.app.session_state["user_role"], "student")
         self.assertTrue(self.app.session_state["is_logged_in"])
+
+    def test_rejects_ambiguous_login_and_signup(self):
+        self.roster.append({**self.new, "face_embedding": sample(0.3).vector})
+        for mode in ("Sign in", "Sign up"):
+            self.choose(mode)
+            self.submit(sample(0.14))
+            self.assertTrue(self.app.warning)
+            self.assertNotIn("student_data", self.app.session_state)
+        self.create.assert_not_called()
+
+    def test_challenge_rejects_same_frame_wrong_pose_and_different_identity(self):
+        self.roster.append({**self.new, "face_embedding": sample(0.35).vector})
+        self.choose("Sign in")
+        self.submit()
+        for frame in [sample(0, tilt=17), sample(0.05), sample(0.33, tilt=17)]:
+            self.submit(frame)
+            self.assertTrue(self.app.warning)
+            self.assertNotIn("student_data", self.app.session_state)
+
+    def test_expired_challenge_and_switching_modes_clear_progress(self):
+        self.choose("Sign in")
+        self.submit()
+        self.app.session_state["face_steps"]["expires"] = -1
+        self.app.run()
+        self.assertFalse(self.app.session_state["face_steps"]["samples"])
+        self.submit()
+        self.choose("Sign up")
+        self.assertFalse(self.app.session_state["face_steps"]["samples"])
+        self.assertNotIn("student_data", self.app.session_state)
+
+    def test_registration_rechecks_all_samples_against_fresh_roster(self):
+        self.choose("Sign up")
+        for frame in [
+            sample(1),
+            sample(1.05, turn=0.2),
+            sample(0.95, turn=-0.2),
+            sample(1.1, nod=0.4),
+        ]:
+            self.submit(frame)
+        self.roster.append({**self.new, "face_embedding": sample(1.6).vector})
+        self.submit(sample(0.9, nod=0.6))
+        self.create.assert_not_called()
+        self.assertIn("existing profile", self.app.warning[0].value)
