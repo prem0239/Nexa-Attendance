@@ -30,6 +30,17 @@ def _command(name, params, expected):
     return result
 
 
+def classroom_available():
+    """Check both attendance functions with null IDs, never a real user's data."""
+    teacher = (
+        supabase.rpc("classroom_review", {"p_teacher": None, "p_subject": None})
+        .execute()
+        .data
+    )
+    student = supabase.rpc("classroom_student", {"p_student": None}).execute().data
+    return teacher == {"session": None} and student == {"sessions": []}
+
+
 def start_session(teacher_id, subject_id, minutes):
     return _command(
         "classroom_start",

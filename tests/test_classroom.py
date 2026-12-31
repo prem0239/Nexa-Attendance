@@ -130,6 +130,21 @@ class ClassroomTest(unittest.TestCase):
         self.assertFalse(app.exception)
         self.assertFalse(app.error)
 
+    def test_connection_check_does_not_query_any_user(self):
+        app = AppTest.from_string(
+            "from src.components.header import portal_guide\nportal_guide()",
+            default_timeout=15,
+        ).run()
+        self.click(app, "Check connection")
+        self.assertIn("connected", app.success[0].value)
+        self.assertEqual(
+            self.calls,
+            [
+                ("review", {"p_teacher": None, "p_subject": None}),
+                ("student", {"p_student": None}),
+            ],
+        )
+
     def test_two_portals_start_checkin_close_and_review(self):
         student = self.dashboard("student")
         self.assertNotIn("Mark present", [b.label for b in student.button])

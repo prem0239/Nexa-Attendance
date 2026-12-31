@@ -2,6 +2,7 @@ from base64 import b64encode
 
 import streamlit as st
 
+from src.database.classroom import classroom_available
 from src.ui.base_layout import MARK
 
 
@@ -27,6 +28,16 @@ def portal_guide():
         "Correct each status before saving. Use Records to correct a saved session. "
         "You can also take attendance directly with photos, voice or a manual roll call."
     )
+
+    if st.button("Check connection", icon=":material/wifi:"):
+        try:
+            available = classroom_available()
+        except Exception:
+            available = False
+        if available:
+            st.success("Student check-in and teacher review are connected.")
+        else:
+            st.warning("Classroom check-in is unavailable. Try again shortly.")
 
 
 def header(role):
