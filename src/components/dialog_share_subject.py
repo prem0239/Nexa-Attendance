@@ -3,11 +3,12 @@ import io
 import segno
 import streamlit as st
 
+from src.subject_codes import invite_url
+
 
 @st.dialog("Share subject")
 def share_subject_dialog(subject_name, subject_code):
-    app_domain = "nexaattend-main.streamlit.app"
-    join_url = f"https://{app_domain}/?join_code={subject_code}"
+    join_url = invite_url(subject_code)
     qr = segno.make(join_url)
     out = io.BytesIO()
     qr.save(out, kind="png", scale=10, border=4)
@@ -18,6 +19,6 @@ def share_subject_dialog(subject_name, subject_code):
         st.image(out.getvalue(), width=205)
 
     st.caption("Subject code")
-    st.code(subject_code, language="text")
+    st.code(subject_code.strip(), language="text")
     st.caption("Invitation link")
     st.code(join_url, language="text", wrap_lines=True)

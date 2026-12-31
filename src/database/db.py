@@ -1,7 +1,7 @@
+import bcrypt
 from src.database.config import supabase
 
-import bcrypt
-
+from src.subject_codes import SubjectCodeError, clean_code, code_pattern
 
 
 def hash_pass(password):
@@ -47,13 +47,40 @@ def create_student(new_name, face_embedding=None, voice_embedding=None):
     return response.data
 
 
+def find_subject_by_code(value):
+    code = clean_code(value)
+    response = (
+        supabase.table("subjects")
+        .select("subject_id, name, subject_code, section")
+        .filter("subject_code", "imatch", code_pattern(code))
+        .limit(2)
+        .execute()
+    )
+    if not response.data:
+        return None
+    if len(response.data) != 1:
+        raise SubjectCodeError(
+            "More than one subject uses this code. Ask your teacher for a unique code."
+        )
+    subject = response.data[0]
+    if subject["subject_code"].strip().casefold() != code.casefold():
+        return None
+    return subject
+
+
 def create_subject(subject_code, name, section, teacher_id):
-    data = {"subject_code": subject_code, "name": name, "section": section, "teacher_id": teacher_id}
-    response = supabase.table("subjects").insert(data).execute()
-
-    return response.data
-
-
+    code = clean_code(subject_code).upper()
+    if find_subject_by_code(code) is not None:
+        raise SubjectCodeError(
+            "That subject code is already in use. Choose a different code."
+        )
+    data = {
+        "subject_code": code,
+        "name": name.strip(),
+        "section": section.strip(),
+        "teacher_id": teacher_id,
+    }
+    return supabase.table("subjects").insert(data).execute().data
 
 
 def get_teacher_subjects(teacher_id):
@@ -71,6 +98,19 @@ def get_teacher_subjects(teacher_id):
         sub.pop('attendance_logs', None)
 
     return subjects
+
+
+def is_enrolled(student_id, subject_id):
+    result = (
+        supabase.table("subject_students")
+        .select("student_id")
+        .eq("subject_id", subject_id)
+        .eq("student_id", student_id)
+        .limit(1)
+        .execute()
+    )
+    return bool(result.data)
+
 
 def enroll_student_to_subject(student_id, subject_id):
     data = {"student_id": student_id, "subject_id": subject_id}

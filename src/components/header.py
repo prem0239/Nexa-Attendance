@@ -14,7 +14,8 @@ def portal_guide():
         "choose Sign in and follow both camera prompts."
     )
     st.write(
-        "Use the subject code or QR link from your teacher to enroll. "
+        "Choose Join subject and enter your teacher’s code in uppercase or lowercase. "
+        "You can also paste the invitation link or scan the QR code. "
         "Your attendance appears after your teacher saves it."
     )
     st.subheader("Teachers")
