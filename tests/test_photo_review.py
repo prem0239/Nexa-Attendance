@@ -1,5 +1,6 @@
 import sys
 import unittest
+from importlib import import_module
 from types import SimpleNamespace
 from unittest.mock import Mock, patch
 
@@ -46,7 +47,7 @@ class TeacherPhotoTest(unittest.TestCase):
                 db.get_face_roster()
 
     def test_review_dialog_blocks_unconfirmed_save(self):
-        from src.screens import teacher_screen
+        teacher_screen = import_module("src.screens.teacher_screen")
 
         with patch.object(
             teacher_screen,
@@ -67,7 +68,9 @@ class TeacherPhotoTest(unittest.TestCase):
             self.assertTrue(save.disabled)
 
     def test_corrected_attendance_saved_once(self):
-        from src.components import dialog_attendance_results as dialog
+        # AppTest imports the fully qualified module after each mock context.
+        # A package attribute may still point at the previous test’s module.
+        dialog = import_module("src.components.dialog_attendance_results")
 
         rows = [{"Name": "Student", "ID": 11, "Status": "Review", "Source": "—"}]
         corrected = [dict(rows[0], Status="Present")]
