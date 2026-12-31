@@ -1,7 +1,6 @@
 import time
 from datetime import datetime
 
-import numpy as np
 import pandas as pd
 import streamlit as st
 
@@ -11,15 +10,15 @@ from src.components.dialog_create_subject import create_subject_dialog
 from src.components.dialog_share_subject import share_subject_dialog
 from src.components.dialog_voice_attendance import voice_attendance_dialog
 from src.components.subject_card import subject_card
-from src.database.config import supabase
 from src.database.db import (
     check_teacher_exists,
     create_teacher,
     get_attendance_for_teacher,
+    get_face_roster,
     get_teacher_subjects,
     teacher_login,
 )
-from src.pipelines.face_pipeline import predict_attendance
+from src.pipelines.photo_attendance import prepare_review
 from src.ui.base_layout import auth_heading, dashboard_heading, empty_state
 
 
@@ -89,6 +88,13 @@ def teacher_tab_take_attendance():
     }
     selected_label = st.selectbox("Subject", list(subject_options))
     selected_subject_id = subject_options[selected_label]
+    if (
+        st.session_state.setdefault("photo_subject", selected_subject_id)
+        != selected_subject_id
+    ):
+        st.session_state.photo_subject = selected_subject_id
+        st.session_state.attendance_images = []
+        st.session_state.voice_attendance_results = None
 
     photos, voice = st.columns(2)
     with photos, st.container(key="photo-method", border=True):
@@ -138,59 +144,16 @@ def teacher_tab_take_attendance():
 
 def analyze_photos(selected_subject_id):
     with st.spinner("Checking classroom photos…"):
-        all_detected_ids = {}
-
-        for idx, img in enumerate(st.session_state.attendance_images):
-            img_np = np.array(img.convert("RGB"))
-
-            detected, _, _ = predict_attendance(img_np)
-
-            if detected:
-                for sid in detected.keys():
-                    student_id = int(sid)
-
-                    all_detected_ids.setdefault(student_id, []).append(
-                        f"Photo {idx + 1}"
-                    )
-        enrolled_res = (
-            supabase.table("subject_students")
-            .select("*, students(*)")
-            .eq("subject_id", selected_subject_id)
-            .execute()
-        )
-        enrolled_students = enrolled_res.data
-
-        if not enrolled_students:
+        try:
+            students = get_face_roster(selected_subject_id)
+        except Exception:
+            st.error("Couldn’t load the complete subject roster. Please try again.")
+            return
+        if not students:
             st.warning("No students are enrolled in this subject yet.")
-        else:
-            results, attendance_to_log = [], []
-
-            current_timestamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-
-            for node in enrolled_students:
-                student = node["students"]
-                sources = all_detected_ids.get(int(student["student_id"]), [])
-                is_present = len(sources) > 0
-
-                results.append(
-                    {
-                        "Name": student["name"],
-                        "ID": student["student_id"],
-                        "Source": ", ".join(sources) if is_present else "—",
-                        "Status": "✅ Present" if is_present else "❌ Absent",
-                    }
-                )
-
-                attendance_to_log.append(
-                    {
-                        "student_id": student["student_id"],
-                        "subject_id": selected_subject_id,
-                        "timestamp": current_timestamp,
-                        "is_present": bool(is_present),
-                    }
-                )
-
-            attendance_result_dialog(pd.DataFrame(results), attendance_to_log)
+            return
+        rows, previews = prepare_review(students, st.session_state.attendance_images)
+    attendance_result_dialog(rows, previews, selected_subject_id)
 
 
 def teacher_tab_manage_subjects():

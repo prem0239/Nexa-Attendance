@@ -100,3 +100,37 @@ def get_attendance_for_teacher(teacher_id):
     response = supabase.table('attendance_logs').select("* , subjects!inner(*)").eq('subjects.teacher_id', teacher_id).execute()
 
     return response.data
+
+
+def get_face_roster(subject_id=None):
+    """Load the minimum fields for one scan, across Supabase result pages."""
+    rows = {}
+    offset = 0
+    expected = None
+    fields = "student_id,name,face_embedding"
+    while True:
+        if subject_id is None:
+            query = supabase.table("students").select(fields, count="exact")
+        else:
+            query = (
+                supabase.table("subject_students")
+                .select(f"student_id,students({fields})", count="exact")
+                .eq("subject_id", subject_id)
+            )
+        page = query.order("student_id").range(offset, offset + 499).execute()
+        if page.count is None or page.data is None:
+            raise ValueError("Incomplete roster")
+        if expected is None:
+            expected = page.count
+        if page.count != expected:
+            raise ValueError("Roster changed during scan")
+        for row in page.data:
+            student = row if subject_id is None else row["students"]
+            if not student or student.get("student_id") is None:
+                raise ValueError("Incomplete roster")
+            rows[int(student["student_id"])] = student
+        offset += len(page.data)
+        if offset >= page.count:
+            return list(rows.values())
+        if not page.data:
+            raise ValueError("Incomplete roster")
