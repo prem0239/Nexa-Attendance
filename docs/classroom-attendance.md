@@ -16,8 +16,13 @@ For classes without a check-in window, choose **Manual attendance**, **Add photo
 - Use the original project containing teachers, students, subjects, subject_students and attendance_logs. Keep the database URL and a private backend key in the Streamlit app settings. The settings are named `SUPABASE_URL` and `SUPABASE_SECRET_KEY`. Never put keys in Git or a browser client.
 - Apply [classroom_sessions](../supabase/migrations/20261231061500_classroom_sessions.sql) once. It adds session and check-in tables, a nullable session reference on attendance logs and server-only functions. The Streamlit server authenticates the user and submits the actor ID. Database functions check ownership, membership, expiry, exact roster, duplicates and edit revision. A final save is one transaction.
 - Verify that Streamlit uses the service role on the same project. Then apply [server_only_access](../supabase/migrations/20261231061600_server_only_access.sql). This removes anonymous and direct authenticated client access and enables row security on the original tables. Existing clients using public keys need migration to a trusted server first.
-- Deploy the classroom release. Confirm a teacher and an enrolled student can complete the flow using fictional test accounts. Verify the pending check-in does not change totals and a correction does not count twice.
+- Apply [classroom lookup indexes](../supabase/migrations/20261231061700_classroom_lookup_indexes.sql) for teacher subjects, student memberships and attendance history. These cover the [foreign keys used for lookups](https://supabase.com/docs/guides/database/database-linter?lint=0001_unindexed_foreign_keys).
+- Deploy the classroom release. From the welcome page, select **How it works → Check connection**. This checks the teacher and student functions with empty IDs and writes no records. Confirm a teacher and an enrolled student can complete the flow using fictional test accounts. Verify the pending check-in does not change totals and a correction does not count twice.
 - For an application rollback, use the one-photo sign-in release or the pre-upgrade rollback branch. Keep the schema, permissions and backend credentials in place. Complete or cancel outstanding sessions before a planned rollback. Earlier releases cannot see pending check-ins.
+
+## Database checks
+
+Supabase may flag [row security without policies](https://supabase.com/docs/guides/database/database-linter?lint=0008_rls_enabled_no_policy). This is deliberate. The Streamlit backend uses a private key, and browser clients have no direct table access. New tables may also show [unused indexes](https://supabase.com/docs/guides/database/database-linter?lint=0005_unused_index) until there is representative traffic. Check actual query usage before removing any indexes.
 
 ## Test offline
 
@@ -26,5 +31,6 @@ Run `python -m unittest discover -s tests` with the app dependencies. The dashbo
 ```sh
 sed -e '/^-- APPLY MIGRATION/r supabase/migrations/20261231061500_classroom_sessions.sql' \
     -e '/^-- APPLY MIGRATION/r supabase/migrations/20261231061600_server_only_access.sql' \
+    -e '/^-- APPLY MIGRATION/r supabase/migrations/20261231061700_classroom_lookup_indexes.sql' \
     tests/classroom_sessions.sql | psql -X -v ON_ERROR_STOP=1 -d nexa_disposable_test
 ```
