@@ -426,6 +426,9 @@ body:has(.st-key-teacher-dashboard) [role="dialog"] { --action: var(--teal); }
   .report-calendar { gap:.2rem; }
   .report-calendar div { min-height:3rem; border-radius:.45rem; }
 }
+@media (max-width: 760px) {
+  .st-key-student-nav .stHorizontalBlock:has(> .stColumn:nth-child(3):last-child) { grid-template-columns:repeat(3,minmax(0,1fr)); }
+}
 @media (max-width: 460px) {
   :is(.st-key-student-nav,.st-key-teacher-nav) .stHorizontalBlock { grid-template-columns:repeat(2,minmax(0,1fr)); }
   :is(.st-key-student-nav,.st-key-teacher-nav) button p { font-size:.9rem; }

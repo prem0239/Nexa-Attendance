@@ -227,7 +227,7 @@ def pdf_bytes(rows, title, owner, period, target, scope=""):
         label(
             width - 275,
             height - 60,
-            f"Target {target}%   /   Late counts as attended",
+            f"Target {target}%   /   Attendance by class",
             "Nexa",
             9,
             grey,

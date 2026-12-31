@@ -3,6 +3,7 @@ from time import monotonic
 import streamlit as st
 from PIL import Image
 
+from src import report_options
 from src.analytics import saved_entries
 from src.components import reports
 from src.components.classroom import student_checkin
@@ -76,15 +77,16 @@ def student_dashboard():
         student_verification(student_id, subject, active.get(subject_id))
         return
 
-    tab = dashboard_nav(
-        "student",
-        {
-            "subjects": ("Subjects", "menu_book"),
-            "reports": ("Reports", "monitoring"),
-            "calculator": ("Calculator", "calculate"),
-            "profile": ("Profile", "person"),
-        },
-    )
+    sections = {
+        "subjects": ("Subjects", "menu_book"),
+        "reports": ("Reports", "monitoring"),
+        "calculator": ("Calculator", "calculate"),
+    }
+    if report_options.EXTENDED:
+        sections["profile"] = ("Profile", "person")
+    if st.session_state.get("current_student_tab") not in sections:
+        st.session_state.current_student_tab = "subjects"
+    tab = dashboard_nav("student", sections)
     if tab == "profile":
         student_profile(student)
         return

@@ -2,6 +2,7 @@ from base64 import b64encode
 
 import streamlit as st
 
+from src import report_options
 from src.components.verification import capture
 from src.database.classroom import classroom_available
 from src.database.db import reports_available
@@ -26,9 +27,10 @@ def portal_guide():
     )
     st.write(
         "Open Reports for your calendar, attendance trends and downloads. "
-        "Use Calculator to see how many classes to attend or miss for your target. "
-        "Add your enrollment number in Profile before using a private registration code."
+        "Use Calculator to see how many classes to attend or miss for your target."
     )
+    if report_options.EXTENDED:
+        st.write("Add your enrollment number in Profile before using a private registration code.")
     st.subheader("Teachers")
     st.write(
         "Sign in or create an account. Add a subject and share its code or "
@@ -39,10 +41,9 @@ def portal_guide():
         "You can also take attendance directly with photos, voice or a manual roll call."
     )
 
-    st.write(
-        "Use Subjects → Register from Excel for batch invitations. Mark late arrivals during review. "
-        "Open Reports for individual history, a shortage list and PDF, Excel and CSV downloads."
-    )
+    if report_options.EXTENDED:
+        st.write("Use Subjects → Register from Excel for batch invitations. Mark late arrivals during review.")
+    st.write("Open Reports for individual history, a shortage list and PDF, Excel and CSV downloads.")
 
     if st.button("Check connection", icon=":material/wifi:"):
         try:

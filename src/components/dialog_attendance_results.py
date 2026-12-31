@@ -3,6 +3,7 @@ from uuid import uuid4
 
 import streamlit as st
 
+from src import report_options
 from src.components.classroom import clear_attendance
 from src.database.classroom import ClassroomError, create_attendance
 from src.pipelines.photo_attendance import confirmed_logs
@@ -12,6 +13,9 @@ def review_editor(
     rows, subject_id, token, *, mode="single", revision=None, discard="Discard"
 ):
     """Keep IDs and the save token on the server across dialog reruns."""
+    statuses = ["Review", "Present", "Absent"]
+    if report_options.EXTENDED:
+        statuses.insert(2, "Late")
     edited = st.data_editor(
         rows,
         key=f"roll-{token}-{revision}",
@@ -21,16 +25,14 @@ def review_editor(
         disabled=["Name", "ID", "Source"],
         column_config={
             "Status": st.column_config.SelectboxColumn(
-                "Status", options=["Review", "Present", "Late", "Absent"], required=True
+                "Status", options=statuses, required=True
             )
         },
     )
     counts = Counter(row["Status"] for row in edited)
-    st.write(
-        f"{counts['Present']} present · {counts['Late']} late · "
-        f"{counts['Absent']} absent · {counts['Review']} to review"
-    )
-    st.caption("Late counts as attended. Check each status before saving.")
+    st.write(" · ".join(f"{counts[s]} {s.lower()}" for s in statuses[1:]) + f" · {counts['Review']} to review")
+    if report_options.EXTENDED:
+        st.caption("Late counts as attended. Check each status before saving.")
     is_edit = mode == "edit"
     cancel, save = st.columns(2)
     if cancel.button(discard, width="stretch"):
@@ -44,6 +46,8 @@ def review_editor(
         disabled=bool(counts["Review"]) or not rows,
     ):
         try:
+            if any(row["Status"] not in statuses for row in edited):
+                raise ValueError("Choose a valid status for every student.")
             logs = confirmed_logs(rows, edited, subject_id)
             outcome = create_attendance(
                 logs,

@@ -2,6 +2,7 @@ import time
 
 import streamlit as st
 
+from src import report_options
 from src.analytics import saved_entries
 from src.components import reports
 from src.components.classroom import clear_attendance, local_time, teacher_session
@@ -250,7 +251,7 @@ def teacher_tab_manage_subjects():
                 width="stretch",
             ):
                 share_subject_dialog(subject["name"], subject["subject_code"])
-            if st.button(
+            if report_options.EXTENDED and st.button(
                 "Register from Excel",
                 key=f"batch-{subject['subject_id']}",
                 icon=":material/table_view:",
@@ -302,7 +303,7 @@ def teacher_tab_attendance_records():
             {
                 "Subject": g["name"],
                 "Attended": f"{g['present']} of {g['total']}",
-                "Late": g["late"],
+                **({"Late": g["late"]} if report_options.EXTENDED else {}),
                 "Absent": g["total"] - g["present"],
                 "Date and time": g["time"],
                 "Code": g["code"],

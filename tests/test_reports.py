@@ -251,6 +251,9 @@ class ReportsUITest(unittest.TestCase):
         from src.database import db
         from src.screens import student_screen, teacher_screen
 
+        from src import report_options
+
+        self.enterContext(patch.object(report_options, "EXTENDED", True))
         self.db = db
         self.teacher = teacher_screen
         self.student = student_screen
@@ -349,6 +352,47 @@ class ReportsUITest(unittest.TestCase):
             41
         ).run()
         self.assertIn("exceed", app.warning[0].value)
+
+    @patch("src.report_options.EXTENDED", False)
+    def test_standard_database_dashboards(self):
+        student = self.portal("student", "subjects")
+        self.assertNotIn("Profile", [b.label for b in student.button])
+        self.click(student, "Reports")
+        self.assertNotIn("Late", student.dataframe[0].value.columns)
+        self.assertEqual(len(student.get("download_button")), 3)
+        self.click(student, "Calculator")
+        self.assertTrue(any("next **1 class" in s.value for s in student.info))
+        teacher = self.portal("teacher", "manage_subjects")
+        self.assertNotIn("Register from Excel", [b.label for b in teacher.button])
+        self.click(teacher, "Reports")
+        self.assertNotIn("Enrollment", teacher.dataframe[0].value.columns)
+        self.assertEqual(len(teacher.get("download_button")), 3)
+
+    @patch("src.report_options.EXTENDED", False)
+    def test_standard_database_fields(self):
+        columns = []
+
+        def handle(request):
+            fields = request.url.params["select"]
+            columns.append(fields)
+            self.assertNotIn("is_late", fields)
+            self.assertNotIn("enrollment_number", fields)
+            self.assertNotIn("embedding", fields)
+            self.assertNotIn("*", fields)
+            return httpx.Response(200, json=[], headers={"content-range": "*/0"})
+
+        client = self.enterContext(httpx.Client(transport=httpx.MockTransport(handle)))
+        with patch.object(
+            self.db,
+            "supabase",
+            SyncPostgrestClient("https://example.test/", http_client=client),
+        ):
+            self.assertTrue(self.db.reports_available())
+            self.assertEqual(self.db.get_student_attendance(4), [])
+            self.assertEqual(self.db.get_attendance_for_teacher(6, details=True), [])
+            self.assertEqual(self.db.get_saved_roll(6, 22, "session"), [])
+        self.assertEqual(len(columns), 4)
+        self.assertIn("students(name)", columns[2])
 
     def test_account_scope_and_profile(self):
         with (

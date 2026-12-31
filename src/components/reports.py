@@ -8,6 +8,7 @@ from html import escape
 import pandas as pd
 import streamlit as st
 
+from src import report_options
 from src.analytics import (
     group_by,
     history,
@@ -161,6 +162,7 @@ def _trend(data, scale, target):
     tooltip = [
         {"field": f, "type": "nominal"}
         for f in ("Period", "Rate", "Attended", "Absent", "Late")
+        if f != "Late" or report_options.EXTENDED
     ]
     st.vega_lite_chart(
         frame,
@@ -248,7 +250,8 @@ def _calendar(entries):
         month = st.selectbox("Month", months, format_func=lambda d: d.strftime("%B %Y"))
         st.html(calendar_html(entries, month))
         st.caption(
-            "P present · L late · A absent · Numbers show multiple classes. Blank dates have no records in this view."
+            ("P present · L late · A absent" if report_options.EXTENDED else "P present · A absent")
+            + " · Numbers show multiple classes. Blank dates have no records in this view."
         )
 
 
@@ -302,7 +305,7 @@ def _downloads(views, owner, dates, target, scope):
 @st.fragment
 def dashboard(entries, *, teacher, owner):
     st.header("Attendance reports")
-    st.caption("Saved classes only · Times in India · Late counts as attended")
+    st.caption("Saved classes only · Times in India" + (" · Late counts as attended" if report_options.EXTENDED else ""))
     if st.button("Refresh reports", icon=":material/refresh:"):
         st.rerun(scope="app")
     if not entries:
@@ -352,7 +355,7 @@ def dashboard(entries, *, teacher, owner):
             "Student",
             list(people),
             format_func=people.get,
-            help="Type a name, enrollment number or student ID to search.",
+            help="Type a name or student ID to search.",
         )
         if individual is not None:
             scope += f" · {people[individual]}"
@@ -368,9 +371,8 @@ def dashboard(entries, *, teacher, owner):
             ("Absent", stats["Absent"]),
         ]
     )
-    st.caption(
-        f"{stats['Late']} late · {stats['Attended']} of {len(selected)} attendance decisions count toward the rate."
-    )
+    late = f"{stats['Late']} late · " if report_options.EXTENDED else ""
+    st.caption(f"{late}{stats['Attended']} of {len(selected)} attendance decisions count toward the rate.")
     if shortage:
         if teacher:
             number = len({r["Student"] for r in shortage})
@@ -407,4 +409,9 @@ def dashboard(entries, *, teacher, owner):
     }
     if teacher:
         views["Subject totals"] = subject_totals(selected)
+    if not report_options.EXTENDED:
+        for rows in views.values():
+            for row in rows:
+                row.pop("Late", None)
+                row.pop("Enrollment", None)
     _downloads(views, owner, dates, target, scope)

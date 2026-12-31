@@ -1,4 +1,6 @@
 import bcrypt
+
+from src import report_options
 from src.database.config import supabase
 
 from src.subject_codes import SubjectCodeError, clean_code, code_pattern
@@ -147,12 +149,16 @@ def _attendance_pages(make_query):
             raise ValueError("Incomplete attendance")
 
 
+def _decision_fields():
+    return "is_present,is_late" if report_options.EXTENDED else "is_present"
+
+
 def get_student_attendance(student_id):
     return _attendance_pages(
         lambda: (
             supabase.table("attendance_logs")
             .select(
-                "id,timestamp,subject_id,student_id,session_id,is_present,is_late,"
+                f"id,timestamp,subject_id,student_id,session_id,{_decision_fields()},"
                 "subjects!inner(name,subject_code,section)",
                 count="exact",
             )
@@ -163,11 +169,11 @@ def get_student_attendance(student_id):
 
 def get_attendance_for_teacher(teacher_id, *, details=False):
     fields = (
-        "id,timestamp,subject_id,session_id,student_id,is_present,is_late,"
+        f"id,timestamp,subject_id,session_id,student_id,{_decision_fields()},"
         "subjects!inner(name,subject_code,section,teacher_id)"
     )
     if details:
-        fields += ",students(name,enrollment_number)"
+        fields += ",students(name,enrollment_number)" if report_options.EXTENDED else ",students(name)"
     return _attendance_pages(
         lambda: (
             supabase.table("attendance_logs")
@@ -182,7 +188,7 @@ def get_saved_roll(teacher_id, subject_id, session_id):
         lambda: (
             supabase.table("attendance_logs")
             .select(
-                "id,student_id,is_present,is_late,students(name),subjects!inner(teacher_id),"
+                f"id,student_id,{_decision_fields()},students(name),subjects!inner(teacher_id),"
                 "attendance_sessions!inner(revision)",
                 count="exact",
             )
@@ -263,12 +269,14 @@ def accept_registration(student_id, subject_id, code):
 
 def reports_available():
     """Check schema and joins without reading an account. Log IDs are primary keys."""
+    fields = f"{_decision_fields()},subjects!inner(teacher_id,subject_code)"
+    fields += (
+        ",students(enrollment_number,semester,department)"
+        if report_options.EXTENDED else ",students(name)"
+    )
     response = (
         supabase.table("attendance_logs")
-        .select(
-            "is_late,students(enrollment_number,semester,department),"
-            "subjects!inner(teacher_id,subject_code)"
-        )
+        .select(fields)
         .is_("id", "null")
         .limit(1)
         .execute()

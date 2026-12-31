@@ -2,6 +2,7 @@ from uuid import UUID
 
 import streamlit as st
 
+from src import report_options
 from src.database.db import (
     accept_registration,
     enroll_student_to_subject,
@@ -48,11 +49,13 @@ def enroll_dialog():
     )
     with st.form("join-subject", border=False):
         value = st.text_input("Subject code or invitation link", placeholder="CS101")
-        ticket = st.text_input(
-            "Private registration code (optional)",
-            type="password",
-            help="For Excel invitations only. Save the matching enrollment number in Profile first.",
-        )
+        ticket = ""
+        if report_options.EXTENDED:
+            ticket = st.text_input(
+                "Private registration code (optional)",
+                type="password",
+                help="For Excel invitations only. Save the matching enrollment number in Profile first.",
+            )
         join = st.form_submit_button("Join subject", type="primary", width="stretch")
     if not join:
         return
