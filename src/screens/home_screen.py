@@ -29,10 +29,10 @@ def home_screen():
         with student:
             portal_card(
                 "student",
-                "Sign up or sign in with your face to join subjects and check attendance.",
+                "Sign in with one photo, join subjects and check in during class.",
             )
         with teacher:
             portal_card(
                 "teacher",
-                "Take attendance by photo or voice, manage subjects and review records.",
+                "Open a session, review class photos or voice roll calls, and correct records.",
             )

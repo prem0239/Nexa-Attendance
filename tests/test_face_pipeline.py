@@ -176,3 +176,75 @@ class PhotoTest(unittest.TestCase):
         rows, previews = prepare_review([student()], [Image.new("RGB", (160, 160))])
         self.assertEqual(rows[0]["Status"], "Review")
         self.assertIn("No faces", previews[0][1][0])
+
+
+class ClassroomDetectionTest(unittest.TestCase):
+    def test_merge_overlapping_views_separate_neighbors(self):
+        left = (30, 20, 100, 110)
+        right = (86, 20, 156, 110)
+        self.assertEqual(
+            fp._merge_views(
+                [
+                    (0.90, (34, 18, 103, 110)),
+                    (0.91, left),
+                    (0.89, (37, 23, 98, 107)),
+                    (0.88, right),
+                ]
+            ),
+            [left, right],
+        )
+
+    def test_close_view_offsets_and_internal_edge_clipping(self):
+        from unittest.mock import Mock
+
+        detector = Mock()
+        detector.detect.return_value = (
+            1,
+            np.array([[0, 15, 75, 75, 0.90], [15, 30, 75, 90, 0.95]]),
+        )
+        tile = np.zeros((200, 300, 3), np.uint8)
+        detections = list(fp._scan_view(detector, tile, 1.5, 400, 100, 1200, 600))
+        self.assertEqual(detections, [(0.95, (410, 120, 460, 180))])
+        detector.setInputSize.assert_called_once_with((450, 300))
+
+    def test_large_picture_gets_second_pass_selfie_does_not(self):
+        rgb = np.zeros((1080, 1920, 3), np.uint8)
+        with patch.object(fp, "_scan_view", return_value=[]) as scan:
+            fp.detect_faces(rgb, classroom=False)
+            self.assertEqual(scan.call_count, 1)
+            scan.reset_mock()
+            fp.detect_faces(rgb, classroom=True)
+            self.assertEqual(scan.call_count, 7)
+            self.assertEqual(scan.call_args.args[2], 1.5)
+        self.assertEqual(len(fp._tile_starts(2560)), 3)
+
+    def test_batch_matches_same_as_single_and_handles_empty_roster(self):
+        queries = [vector(x) for x in (0.01, 0.20, 0.80, 2.0)] * 10
+        for roster in (
+            [],
+            [student(), student(2, 0.4)],
+            [student(i + 1, i * 0.2) for i in range(350)],
+        ):
+            index = FaceIndex(roster)
+            self.assertEqual(
+                index.match_many(queries), [index.match(q) for q in queries]
+            )
+
+    def test_only_matched_photos_suggest_present(self):
+        from src.pipelines.face_matching import Match
+
+        face = fp.Finding((20, 20, 120, 120), Match("matched", 1, 0.2))
+        with patch("src.pipelines.photo_attendance.analyze_class", return_value=[face]):
+            rows, _ = prepare_review(
+                [student(), student(2, 1)], [Image.new("RGB", (160, 160))], [1, 2, 999]
+            )
+        self.assertEqual(len(rows), 2)
+        self.assertIn("Checked in", rows[0]["Source"])
+        self.assertIn("Photo 1", rows[0]["Source"])
+        self.assertEqual([r["Status"] for r in rows], ["Present", "Review"])
+        self.assertIn("Checked in", rows[1]["Source"])
+
+    def test_no_duplicate_decisions(self):
+        row = {"ID": 12, "Status": "Present"}
+        with self.assertRaises(ValueError):
+            confirmed_logs([row, row], [row, row], 22)

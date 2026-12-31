@@ -63,13 +63,35 @@ class FaceIndex:
         if not self.ids:
             return None, np.inf, np.inf
         distances = np.linalg.norm(self.matrix - query, axis=1)
+        return self._nearest_distances(distances)
+
+    def _nearest_distances(self, distances):
         best = int(distances.argmin())
         distance = float(distances[best])
         second = float(np.partition(distances, 1)[1]) if len(distances) > 1 else np.inf
         return self.ids[best], distance, second - distance
 
     def match(self, query):
-        sid, distance, gap = self.nearest(query)
+        return self._classify(*self.nearest(query))
+
+    def match_many(self, queries):
+        """Vectorize Euclidean distance with bounded batches and the same thresholds."""
+        vectors = [descriptor(q) for q in queries]
+        if not self.ids:
+            return [Match("unknown") for _ in vectors]
+        results = []
+        # Keep each temporary difference array near 8 MiB for typical class sizes.
+        batch = max(1, (8 * 1024 * 1024) // self.matrix.nbytes)
+        for start in range(0, len(vectors), batch):
+            group = np.asarray(vectors[start : start + batch])
+            distance_matrix = np.linalg.norm(group[:, None, :] - self.matrix, axis=2)
+            results.extend(
+                self._classify(*self._nearest_distances(row)) for row in distance_matrix
+            )
+        return results
+
+    @staticmethod
+    def _classify(sid, distance, gap):
         if sid is None or distance > REVIEW_DISTANCE:
             return Match("unknown")
         if distance > MAX_DISTANCE or gap < MIN_GAP:

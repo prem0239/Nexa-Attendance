@@ -1,7 +1,5 @@
 """Turn classroom findings into editable suggestions, never automatic absences."""
 
-from datetime import datetime
-
 from PIL import ImageDraw
 
 from src.pipelines.face_matching import FaceIndex
@@ -32,7 +30,8 @@ def preview(image, findings):
     return marked, notes
 
 
-def prepare_review(students, photos):
+def prepare_review(students, photos, checkins=()):
+    checked_in = set(checkins)
     roster = {int(s["student_id"]): s for s in students}
     index = FaceIndex(roster.values())
     evidence = {}
@@ -48,14 +47,19 @@ def prepare_review(students, photos):
                 )
     rows = []
     for sid, student in roster.items():
-        sources = evidence.get(sid, [])
+        matches = evidence.get(sid, [])
+        sources = ["Checked in"] if sid in checked_in else []
+        sources.extend(matches)
+        if sid in index.invalid_ids:
+            sources.append("Check profile")
+        elif photos and not matches:
+            sources.append("No confirmed face")
         rows.append(
             {
                 "ID": sid,
                 "Name": student["name"],
-                "Status": "Present" if sources else "Review",
-                "Source": ", ".join(sources)
-                or ("Check profile" if sid in index.invalid_ids else "—"),
+                "Status": "Present" if matches else "Review",
+                "Source": ", ".join(sources) or "Manual review",
             }
         )
     return rows, previews
@@ -63,9 +67,12 @@ def prepare_review(students, photos):
 
 def confirmed_logs(rows, edited, subject_id):
     """Only use server-side IDs. Refuse partial reviews and ambiguous values."""
-    if len(edited) != len(rows):
-        raise ValueError("The roster changed. Analyze the photos again.")
-    timestamp = datetime.now().isoformat(timespec="seconds")
+    if (
+        not rows
+        or len(edited) != len(rows)
+        or len({r["ID"] for r in rows}) != len(rows)
+    ):
+        raise ValueError("The roster changed. Open the review again.")
     logs = []
     for original, decision in zip(rows, edited):
         if original["ID"] != decision["ID"] or decision["Status"] not in (
@@ -77,7 +84,6 @@ def confirmed_logs(rows, edited, subject_id):
             {
                 "student_id": original["ID"],
                 "subject_id": subject_id,
-                "timestamp": timestamp,
                 "is_present": decision["Status"] == "Present",
             }
         )

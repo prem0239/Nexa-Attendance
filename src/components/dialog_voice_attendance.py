@@ -1,10 +1,9 @@
-from datetime import datetime
+from uuid import uuid4
 
-import pandas as pd
 import streamlit as st
-
-from src.components.dialog_attendance_results import show_attendance_result
 from src.database.config import supabase
+
+from src.components.dialog_attendance_results import review_editor
 from src.pipelines.voice_pipeline import precess_bulk_audio
 
 
@@ -19,10 +18,11 @@ def voice_attendance_dialog(selected_subject_id):
     if st.button(
         "Analyze audio", width="stretch", type="primary", disabled=not audio_data
     ):
+        st.session_state.voice_attendance_results = None
         with st.spinner("Checking voices…"):
             enrolled_res = (
                 supabase.table("subject_students")
-                .select("*, students(*)")
+                .select("student_id, students(student_id,name,voice_embedding)")
                 .eq("subject_id", selected_subject_id)
                 .execute()
             )
@@ -47,37 +47,27 @@ def voice_attendance_dialog(selected_subject_id):
             audio_bytes = audio_data.read()
 
             detected_scores = precess_bulk_audio(audio_bytes, candidates_dict)
-            results, attendance_to_log = [], []
-
-            current_timestamp = datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
-
+            results = []
             for node in enrolled_students:
                 student = node["students"]
                 score = detected_scores.get(student["student_id"], 0.0)
-                is_present = bool(score > 0)
-
                 results.append(
                     {
                         "Name": student["name"],
                         "ID": student["student_id"],
-                        "Source": f"{score:.2f}" if is_present else "—",
-                        "Status": "✅ Present" if is_present else "❌ Absent",
+                        "Source": f"Voice {score:.2f}"
+                        if score > 0
+                        else "No voice match",
+                        "Status": "Present" if score > 0 else "Review",
                     }
                 )
-
-                attendance_to_log.append(
-                    {
-                        "student_id": student["student_id"],
-                        "subject_id": selected_subject_id,
-                        "timestamp": current_timestamp,
-                        "is_present": bool(is_present),
-                    }
-                )
-
             st.session_state.voice_attendance_results = (
-                pd.DataFrame(results),
-                attendance_to_log,
+                results,
+                selected_subject_id,
+                str(uuid4()),
             )
     if st.session_state.get("voice_attendance_results"):
-        df_results, logs = st.session_state.voice_attendance_results
-        show_attendance_result(df_results, logs)
+        rows, subject_id, token = st.session_state.voice_attendance_results
+        if subject_id == selected_subject_id:
+            st.write("Check voice matches and set each remaining status before saving.")
+            review_editor(rows, subject_id, token)

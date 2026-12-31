@@ -3,8 +3,10 @@ from time import monotonic
 import streamlit as st
 from PIL import Image
 
+from src.components.classroom import student_checkin
 from src.components.dialog_enroll import enroll_dialog
 from src.components.subject_card import subject_card
+from src.database.classroom import student_sessions
 from src.database.db import (
     create_student,
     get_face_roster,
@@ -45,8 +47,13 @@ def student_dashboard():
             enroll_dialog()
 
     with st.spinner("Loading attendance…"):
-        subjects = get_student_subjects(student_id)
-        logs = get_student_attendance(student_id)
+        try:
+            subjects = get_student_subjects(student_id)
+            logs = get_student_attendance(student_id)
+        except Exception:
+            st.error("Couldn’t load your subjects and attendance. Please refresh.")
+            st.button("Refresh")
+            return
 
     if not subjects:
         empty_state(
@@ -55,6 +62,12 @@ def student_dashboard():
         )
         return
 
+    st.button("Refresh sessions", icon=":material/refresh:")
+    try:
+        sessions = student_sessions(student_id)
+    except Exception:
+        st.warning("Couldn’t load check-ins. Select Refresh sessions to try again.")
+        sessions = {}
     stats_map = {}
     for log in logs:
         stats = stats_map.setdefault(log["subject_id"], {"total": 0, "attended": 0})
@@ -69,6 +82,7 @@ def student_dashboard():
         sid = subject["subject_id"]
         with cols[index % 2], st.container(border=True, key=f"subject-{sid}"):
             subject_card(subject, stats_map.get(sid, {"total": 0, "attended": 0}))
+            student_checkin(student_id, sessions.get(sid))
             if st.button(
                 "Unenroll",
                 type="tertiary",

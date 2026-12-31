@@ -1,58 +1,19 @@
+from uuid import uuid4
+
 import streamlit as st
 
-from src.database.db import create_attendance
+from src.components.classroom import clear_attendance
+from src.database.classroom import ClassroomError, create_attendance
 from src.pipelines.photo_attendance import confirmed_logs
 
 
-def show_attendance_result(df, logs):
-    present = sum(entry["is_present"] for entry in logs)
-    st.subheader(f"{present} present · {len(logs) - present} absent")
-    st.write(
-        "Check each student’s status before saving. Discard the results to try again."
-    )
-    st.dataframe(
-        df,
-        hide_index=True,
-        width="stretch",
-        column_order=("Name", "Status", "ID", "Source"),
-    )
-
-    discard, save = st.columns(2)
-    if discard.button("Discard", width="stretch"):
-        st.session_state.voice_attendance_results = None
-        st.session_state.attendance_images = []
-        st.rerun()
-
-    if save.button(
-        "Save attendance", icon=":material/check:", type="primary", width="stretch"
-    ):
-        try:
-            create_attendance(logs)
-            st.toast("Attendance saved.")
-            st.session_state.attendance_images = []
-            st.session_state.voice_attendance_results = None
-            st.rerun()
-        except Exception:
-            st.error("Couldn’t save attendance. Check your connection and try again.")
-
-
-@st.dialog("Review photo attendance", width="large")
-def attendance_result_dialog(rows, previews, subject_id):
-    st.write(
-        "Green boxes are proposed matches. Check orange boxes and confirm every student marked Review."
-    )
-    with st.expander(
-        "Check faces in photos", expanded=any(notes for _, notes in previews)
-    ):
-        for number, (image, notes) in enumerate(previews, 1):
-            st.image(image, caption=f"Photo {number}", width="stretch")
-            if notes:
-                st.caption(" · ".join(notes))
-    st.caption(
-        "Source shows the photo, face number and match distance. Smaller distances mean a closer match."
-    )
+def review_editor(
+    rows, subject_id, token, *, mode="single", revision=None, discard="Discard"
+):
+    """Keep IDs and the save token on the server across dialog reruns."""
     edited = st.data_editor(
         rows,
+        key=f"roll-{token}-{revision}",
         hide_index=True,
         width="stretch",
         column_order=("Name", "Status", "ID", "Source"),
@@ -68,23 +29,89 @@ def attendance_result_dialog(rows, previews, subject_id):
         for status in ("Present", "Absent", "Review")
     ]
     st.write(f"{counts[0]} present · {counts[1]} absent · {counts[2]} to review")
-    discard, save = st.columns(2)
-    if discard.button("Discard photos", width="stretch"):
-        st.session_state.attendance_images = []
+    is_edit = mode == "edit"
+    cancel, save = st.columns(2)
+    if cancel.button(discard, width="stretch"):
+        if not is_edit:
+            clear_attendance()
         st.rerun()
     if save.button(
-        "Save attendance", type="primary", width="stretch", disabled=bool(counts[2])
+        "Save corrections" if is_edit else "Save attendance",
+        type="primary",
+        width="stretch",
+        disabled=bool(counts[2]) or not rows,
     ):
         try:
             logs = confirmed_logs(rows, edited, subject_id)
-        except ValueError as exc:
+            outcome = create_attendance(
+                logs,
+                teacher_id=st.session_state.teacher_data["teacher_id"],
+                session_id=token,
+                mode=mode,
+                revision=revision,
+            )
+        except (ValueError, ClassroomError) as exc:
             st.warning(str(exc))
             return
-        try:
-            create_attendance(logs)
         except Exception:
             st.error("Couldn’t confirm the save. Check Records before trying again.")
             return
-        st.session_state.attendance_images = []
-        st.toast("Attendance saved.")
+        if not is_edit:
+            clear_attendance()
+        if outcome == "saved_before":
+            st.toast("Already saved. Check Records for the saved decisions.")
+        else:
+            st.toast("Corrections saved." if is_edit else "Attendance saved.")
         st.rerun()
+
+
+def attendance_result_dialog(rows, previews, subject_id, session_id=None):
+    # Generate once, outside the dialog fragment. A network retry reuses this ID.
+    _review_dialog(
+        rows,
+        previews,
+        subject_id,
+        session_id or str(uuid4()),
+        "timed" if session_id else "single",
+    )
+
+
+@st.dialog("Review attendance", width="large")
+def _review_dialog(rows, previews, subject_id, token, mode):
+    if previews:
+        st.write(
+            "Green boxes suggest matches. Check orange boxes and unknown faces against the class."
+        )
+        with st.expander(
+            "Check faces in photos", expanded=any(notes for _, notes in previews)
+        ):
+            for number, (image, notes) in enumerate(previews, 1):
+                st.image(image, caption=f"Photo {number}", width="stretch")
+                if notes:
+                    st.caption(" · ".join(notes))
+        st.caption(
+            "The source shows the photo and face number. A smaller distance means a closer match."
+        )
+    if mode == "timed":
+        st.caption(
+            "A student check-in alone needs your confirmation. Verify each student in the room."
+        )
+    st.write("Select a Status cell to correct it. Resolve every Review before saving.")
+    review_editor(
+        rows,
+        subject_id,
+        token,
+        mode=mode,
+        discard="Discard photos" if previews else "Back",
+    )
+
+
+@st.dialog("Correct saved attendance", width="large")
+def correction_dialog(rows, subject_id, session_id, revision, label):
+    st.text(label)
+    st.write(
+        "Change a status to update the original class. The class count stays the same."
+    )
+    review_editor(
+        rows, subject_id, session_id, mode="edit", revision=revision, discard="Cancel"
+    )

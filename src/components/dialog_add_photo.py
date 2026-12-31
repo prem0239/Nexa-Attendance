@@ -3,21 +3,34 @@ from PIL import Image
 
 from src.pipelines.face_pipeline import read_photo
 
+MAX_PHOTOS = 6
+
 
 def add_images(files):
+    existing = st.session_state.attendance_images
+    if len(existing) + len(files) > MAX_PHOTOS:
+        st.warning(f"Choose up to {MAX_PHOTOS} photos per class review.")
+        return
+    photos = []
     try:
-        photos = [read_photo(file) for file in files]
+        for file in files:
+            image = read_photo(file)
+            if image not in existing and image not in photos:
+                photos.append(image)
     except (OSError, Image.DecompressionBombError, ValueError):
         st.warning("Use readable JPG or PNG photos of 25 megapixels or less.")
         return
-    st.session_state.attendance_images.extend(photos)
+    if not photos:
+        st.info("That photo is already in this review.")
+        return
+    existing.extend(photos)
     st.session_state.photo_widget_gen += 1
     st.rerun()
 
 
 @st.dialog("Add class photos")
 def add_photos_dialog():
-    st.write("Include everyone in the frame. You can add more than one photo.")
+    st.write("Add up to six photos. Try a closer shot of each row for smaller faces.")
     st.session_state.setdefault("photo_widget_gen", 0)
     generation = st.session_state.photo_widget_gen
     source = st.radio(
@@ -40,6 +53,7 @@ def add_photos_dialog():
             "Choose JPG or PNG photos",
             type=["jpg", "png", "jpeg"],
             accept_multiple_files=True,
+            max_upload_size=15,
             key=f"dialog_upload_{generation}",
         )
         if uploaded_files:

@@ -1,5 +1,9 @@
 # Face detection and attendance review
 
+## Classroom sessions
+
+See [Classroom attendance](classroom-attendance.md) for timed check-in, teacher review, corrections and deployment.
+
 ## What changes for students and teachers
 
 - Existing accounts keep their 128-value Dlib profile. Select **Sign in** and take one front-facing camera photo. A clear, unique match opens your dashboard immediately. A failed attempt resets the camera for a retake.
@@ -11,6 +15,8 @@
 ## Model and decisions
 
 The bundled [OpenCV YuNet detector](https://github.com/opencv/opencv_zoo/tree/main/models/face_detection_yunet) runs locally using OpenCV 4. Its license is in [YuNet-LICENSE.txt](../src/models/YuNet-LICENSE.txt). The SHA-256 of face_detection_yunet_2023mar.onnx is `8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4`.
+
+For group photos the detector checks the full frame and enlarged, overlapping crops. Overlapping boxes are merged before identifying anyone. It checks quality on the original pixels and compares descriptors against the selected roster in batches. Enlarging a crop can reveal a face without providing enough detail to identify it.
 
 The app corrects phone orientation, checks the face crop for size, exposure and sharpness, and uses Dlib landmarks to estimate pose and compute aligned descriptors. A fresh index searches all available profiles for student access, or just the selected roster for classroom photos. The unused SVM training step has been removed.
 
@@ -48,4 +54,4 @@ Both runs use the same legacy enrollment profiles. The baseline uses the previou
 
 ## Rollback
 
-No database migration is required. To roll back, redeploy the previous main commit with its requirements. New accounts use the same profile format. Rolling back code leaves saved accounts and attendance records in place.
+Classroom sessions require the [database upgrade](classroom-attendance.md). To roll back the UI, redeploy the previous commit with its requirements and keep server-only database credentials. New accounts use the same profile format. Rolling back code leaves saved accounts and attendance records in place.

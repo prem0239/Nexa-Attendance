@@ -1,11 +1,13 @@
 import time
-from datetime import datetime
 
-import pandas as pd
 import streamlit as st
 
+from src.components.classroom import clear_attendance, local_time, teacher_session
 from src.components.dialog_add_photo import add_photos_dialog
-from src.components.dialog_attendance_results import attendance_result_dialog
+from src.components.dialog_attendance_results import (
+    attendance_result_dialog,
+    correction_dialog,
+)
 from src.components.dialog_create_subject import create_subject_dialog
 from src.components.dialog_share_subject import share_subject_dialog
 from src.components.dialog_voice_attendance import voice_attendance_dialog
@@ -15,6 +17,7 @@ from src.database.db import (
     create_teacher,
     get_attendance_for_teacher,
     get_face_roster,
+    get_saved_roll,
     get_teacher_subjects,
     teacher_login,
 )
@@ -93,20 +96,39 @@ def teacher_tab_take_attendance():
         != selected_subject_id
     ):
         st.session_state.photo_subject = selected_subject_id
-        st.session_state.attendance_images = []
-        st.session_state.voice_attendance_results = None
+        clear_attendance()
+
+    selected = next(s for s in subjects if s["subject_id"] == selected_subject_id)
+    session = teacher_session(
+        teacher_id, selected_subject_id, selected["total_students"]
+    )
+    context = (selected_subject_id, session["id"] if session else None)
+    previous = st.session_state.get("review_context")
+    if previous and previous != context and previous[1] is not None:
+        clear_attendance()
+    st.session_state.review_context = context
+    can_review = not session or not session["open"]
 
     photos, voice = st.columns(2)
     with photos, st.container(key="photo-method", border=True):
         st.subheader("Class photos")
-        st.write("Take a photo or upload several to include everyone in the room.")
+        st.write(
+            "Add a full-class photo and closer views of the back rows. Students count once across photos."
+        )
         images = st.session_state.attendance_images
         if images:
             gallery = st.columns(min(len(images), 3))
             for i, img in enumerate(images):
-                gallery[i % len(gallery)].image(
-                    img, width="stretch", caption=f"Photo {i + 1}"
-                )
+                cell = gallery[i % len(gallery)]
+                cell.image(img, width="stretch", caption=f"Photo {i + 1}")
+                if cell.button(
+                    f"Remove photo {i + 1}",
+                    key=f"remove-photo-{i}",
+                    type="tertiary",
+                    width="stretch",
+                ):
+                    images.pop(i)
+                    st.rerun()
 
         if st.button(
             "Add more photos" if images else "Add photos",
@@ -117,43 +139,76 @@ def teacher_tab_take_attendance():
             add_photos_dialog()
         if images:
             if st.button(
-                "Analyze photos",
+                "Review with photos" if session else "Analyze photos",
+                disabled=not can_review,
                 type="primary",
                 icon=":material/face:",
                 width="stretch",
             ):
-                analyze_photos(selected_subject_id)
+                analyze_photos(selected_subject_id, session)
             if st.button(
                 "Clear photos",
                 type="tertiary",
                 icon=":material/delete:",
                 width="stretch",
             ):
-                st.session_state.attendance_images = []
+                clear_attendance()
                 st.rerun()
 
     with voice, st.container(key="voice-method", border=True):
-        st.subheader("Voice attendance")
-        st.write(
-            "Record a roll call for students who added a voice sample to their profile."
-        )
-        if st.button("Record voices", width="stretch", icon=":material/mic:"):
+        st.subheader("Roll call")
+        if session:
+            st.write(
+                "Confirm student check-ins and correct the roster without a photo."
+            )
+            if not can_review:
+                st.caption("Close check-in or refresh after the deadline to review.")
+        else:
+            st.write(
+                "Set attendance manually or record students who added a voice sample."
+            )
+        if st.button(
+            "Review check-ins" if session else "Manual attendance",
+            icon=":material/checklist:",
+            width="stretch",
+            disabled=not can_review,
+        ):
+            analyze_photos(selected_subject_id, session, manual=True)
+        if not session and st.button(
+            "Record voices", width="stretch", icon=":material/mic:"
+        ):
             voice_attendance_dialog(selected_subject_id)
     st.caption("Review the results before saving attendance.")
 
 
-def analyze_photos(selected_subject_id):
-    with st.spinner("Checking classroom photos…"):
+def analyze_photos(selected_subject_id, session=None, *, manual=False):
+    with st.spinner("Loading roster…" if manual else "Checking classroom photos…"):
         try:
-            students = get_face_roster(selected_subject_id)
+            students = (
+                get_face_roster(selected_subject_id, include_faces=False)
+                if manual
+                else get_face_roster(selected_subject_id)
+            )
         except Exception:
             st.error("Couldn’t load the complete subject roster. Please try again.")
             return
         if not students:
             st.warning("No students are enrolled in this subject yet.")
             return
-        rows, previews = prepare_review(students, st.session_state.attendance_images)
-    attendance_result_dialog(rows, previews, selected_subject_id)
+        try:
+            rows, previews = prepare_review(
+                students,
+                [] if manual else st.session_state.attendance_images,
+                session["checkins"] if session else (),
+            )
+        except (RuntimeError, ValueError):
+            st.error(
+                "Couldn’t process these photos. Try a smaller group or use roll call."
+            )
+            return
+    attendance_result_dialog(
+        rows, previews, selected_subject_id, session["id"] if session else None
+    )
 
 
 def teacher_tab_manage_subjects():
@@ -192,7 +247,12 @@ def teacher_tab_manage_subjects():
 def teacher_tab_attendance_records():
     st.header("Attendance records")
     teacher_id = st.session_state.teacher_data["teacher_id"]
-    records = get_attendance_for_teacher(teacher_id)
+    try:
+        records = get_attendance_for_teacher(teacher_id)
+    except Exception:
+        st.error("Couldn’t load all records. Please refresh.")
+        st.button("Refresh records")
+        return
     if not records:
         empty_state(
             "No records yet",
@@ -200,45 +260,69 @@ def teacher_tab_attendance_records():
         )
         return
 
-    data = []
-
-    for r in records:
-        ts = r.get("timestamp")
-
-        data.append(
+    # Older classes share a timestamp. All new classes have a stable session ID.
+    groups = {}
+    for row in sorted(records, key=lambda r: r.get("timestamp") or "", reverse=True):
+        session_id = row.get("session_id")
+        stamp = row.get("timestamp")
+        key = (row["subject_id"], session_id or stamp)
+        group = groups.setdefault(
+            key,
             {
-                "ts_group": ts.split(".")[0] if ts else None,
-                "Time": datetime.fromisoformat(ts).strftime("%d %b %Y, %I:%M %p")
-                if ts
-                else "—",
-                "Subject": r["subjects"]["name"],
-                "Subject Code": r["subjects"]["subject_code"],
-                "is_present": bool(r.get("is_present", False)),
-            }
+                "session": session_id,
+                "subject": row["subject_id"],
+                "name": row["subjects"]["name"],
+                "code": row["subjects"]["subject_code"],
+                "time": local_time(stamp) if stamp else "—",
+                "total": 0,
+                "present": 0,
+            },
         )
-
-    df = pd.DataFrame(data)
-
-    summary = (
-        df.groupby(["ts_group", "Time", "Subject", "Subject Code"])
-        .agg(Present_Count=("is_present", "sum"), Total_Count=("is_present", "count"))
-        .reset_index()
-    )
-
-    summary["Present"] = (
-        summary["Present_Count"].astype(str)
-        + " of "
-        + summary["Total_Count"].astype(str)
-    )
-    display_df = summary.sort_values(by="ts_group", ascending=False)[
-        ["Subject", "Present", "Time", "Subject Code"]
-    ]
+        group["total"] += 1
+        group["present"] += int(bool(row["is_present"]))
     st.dataframe(
-        display_df,
+        [
+            {
+                "Subject": g["name"],
+                "Present": f"{g['present']} of {g['total']}",
+                "Date and time": g["time"],
+                "Code": g["code"],
+            }
+            for g in groups.values()
+        ],
         width="stretch",
         hide_index=True,
-        column_config={"Subject Code": "Code", "Time": "Date and time"},
     )
+
+    sessions = {g["session"]: g for g in groups.values() if g["session"]}
+    if not sessions:
+        return
+
+    def label(key):
+        item = sessions[key]
+        return f"{item['name']} · {item['code']} · {item['time']} · {key[:6]}"
+
+    sid = st.selectbox("Saved session", list(sessions), format_func=label)
+    if st.button("Correct attendance", icon=":material/edit:"):
+        subject_id = sessions[sid]["subject"]
+        try:
+            saved = get_saved_roll(teacher_id, subject_id, sid)
+            revisions = {r["attendance_sessions"]["revision"] for r in saved}
+            if not saved or len(revisions) != 1:
+                raise ValueError("Stale class")
+            rows = [
+                {
+                    "ID": r["student_id"],
+                    "Name": (r["students"] or {}).get("name", "—"),
+                    "Status": "Present" if r["is_present"] else "Absent",
+                    "Source": "Saved present" if r["is_present"] else "Saved absent",
+                }
+                for r in saved
+            ]
+        except Exception:
+            st.error("Couldn’t load the saved class. Refresh Records and try again.")
+            return
+        correction_dialog(rows, subject_id, sid, revisions.pop(), label(sid))
 
 
 def login_teacher(username, password):

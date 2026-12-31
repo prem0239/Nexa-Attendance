@@ -16,13 +16,16 @@ def portal_guide():
     st.write(
         "Choose Join subject and enter your teacher’s code in uppercase or lowercase. "
         "You can also paste the invitation link or scan the QR code. "
-        "Your attendance appears after your teacher saves it."
+        "When your teacher starts a session, select Refresh sessions, then Mark present "
+        "on the correct subject. Your check-in stays pending until the teacher saves attendance."
     )
     st.subheader("Teachers")
     st.write(
         "Sign in or create an account. Add a subject and share its code or "
-        "QR link with your class. Once students enroll, use class photos "
-        "or a voice recording to take attendance. Resolve any unconfirmed names before saving."
+        "QR link with your class. Select Start session to open timed check-in, then "
+        "Close check-in to review students alongside optional class photos. "
+        "Correct each status before saving. Use Records to correct a saved session. "
+        "You can also take attendance directly with photos, voice or a manual roll call."
     )
 
 
@@ -54,6 +57,9 @@ def header(role):
                     "face_steps",
                     "attendance_images",
                     "photo_subject",
+                    "review_context",
+                    "photo_widget_gen",
+                    "current_teacher_tab",
                     "voice_attendance_results",
                 ):
                     st.session_state.pop(key, None)

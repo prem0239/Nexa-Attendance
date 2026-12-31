@@ -1,0 +1,244 @@
+"""Exercise the Streamlit controls and real PostgREST client without a network."""
+
+import json
+import sys
+import unittest
+from unittest.mock import Mock, patch
+
+import httpx
+from postgrest import SyncPostgrestClient
+from streamlit.testing.v1 import AppTest
+
+TOKEN = "a2599e40-6903-4f38-abf5-ab27f35bf9c0"
+SUBJECT = {
+    "name": "Computing",
+    "subject_id": 22,
+    "subject_code": "CS1",
+    "section": "A",
+    "total_students": 2,
+}
+
+
+class ClassroomTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.enterClassContext(
+            patch.dict(
+                sys.modules,
+                {
+                    "src.database.config": Mock(),
+                    "src.pipelines.voice_pipeline": Mock(),
+                },
+            )
+        )
+
+    def setUp(self):
+        from src.database import classroom
+        from src.screens import student_screen, teacher_screen
+
+        self.db = classroom
+        self.session = None
+        self.calls = []
+        self.result = "saved"
+        client = self.enterContext(
+            httpx.Client(transport=httpx.MockTransport(self.request))
+        )
+        self.enterContext(
+            patch.object(
+                classroom,
+                "supabase",
+                SyncPostgrestClient("https://example.test/", http_client=client),
+            )
+        )
+        self.enterContext(
+            patch.multiple(
+                teacher_screen,
+                get_teacher_subjects=Mock(return_value=[SUBJECT]),
+                get_face_roster=Mock(
+                    return_value=[
+                        {"student_id": 4, "name": "A"},
+                        {"student_id": 5, "name": "B"},
+                    ]
+                ),
+            )
+        )
+        self.enterContext(
+            patch.multiple(
+                student_screen,
+                get_student_subjects=Mock(return_value=[{"subjects": SUBJECT}]),
+                get_student_attendance=Mock(return_value=[]),
+            )
+        )
+
+    def request(self, request):
+        name = request.url.path.removeprefix("/rpc/classroom_")
+        params = json.loads(request.content)
+        self.calls.append((name, params))
+        if name == "review":
+            return httpx.Response(200, json={"session": self.session})
+        if name == "start":
+            self.session = {
+                "open": True,
+                "id": TOKEN,
+                "checkins": [],
+                "opened_at": "2026-12-31T05:00:00+00:00",
+                "closes_at": "2026-12-31T05:10:00+00:00",
+            }
+            return httpx.Response(200, json="started")
+        if name == "student":
+            items = []
+            if self.session:
+                items.append(
+                    {
+                        **self.session,
+                        "subject_id": 22,
+                        "submitted": params["p_student"] in self.session["checkins"],
+                    }
+                )
+            return httpx.Response(200, json={"sessions": items})
+        if name == "checkin":
+            self.session["checkins"].append(params["p_student"])
+            return httpx.Response(200, json="submitted")
+        if name == "close":
+            self.session["open"] = False
+            if params["p_cancel"]:
+                self.session = None
+                return httpx.Response(200, json="cancelled")
+            return httpx.Response(200, json="closed_ok")
+        if name == "save":
+            return httpx.Response(200, json=self.result)
+        raise AssertionError(request.url.path)
+
+    def dashboard(self, role):
+        app = AppTest.from_string(
+            f"from src.screens.{role}_screen import {role}_dashboard\n{role}_dashboard()",
+            default_timeout=15,
+        )
+        app.session_state[f"{role}_data"] = {
+            f"{role}_id": 4 if role == "student" else 6,
+            "name": "Demo",
+        }
+        app.run()
+        self.assertFalse(app.exception)
+        return app
+
+    def button(self, app, label):
+        return next(b for b in app.button if b.label == label)
+
+    def click(self, app, label):
+        self.button(app, label).click().run()
+        self.assertFalse(app.exception)
+        self.assertFalse(app.error)
+
+    def test_two_portals_start_checkin_close_and_review(self):
+        student = self.dashboard("student")
+        self.assertNotIn("Mark present", [b.label for b in student.button])
+        teacher = self.dashboard("teacher")
+        self.click(teacher, "Start session")
+        self.assertIn(
+            ("start", {"p_subject": 22, "p_teacher": 6, "p_minutes": 10}), self.calls
+        )
+        self.assertTrue(self.button(teacher, "Review check-ins").disabled)
+        self.assertNotIn("Record voices", [b.label for b in teacher.button])
+        self.click(student, "Refresh sessions")
+        self.assertTrue(any("10:40 AM IST" in c.value for c in student.caption))
+        self.click(student, "Mark present")
+        self.assertIn(("checkin", {"p_student": 4, "p_session": TOKEN}), self.calls)
+        self.assertNotIn("Mark present", [b.label for b in student.button])
+        self.assertIn("Waiting", student.success[0].value)
+        self.click(teacher, "Refresh")
+        self.assertTrue(any("1 of 2" in h.value for h in teacher.subheader))
+        self.click(teacher, "Close check-in")
+        self.assertFalse(self.button(teacher, "Review check-ins").disabled)
+        self.click(teacher, "Review check-ins")
+        self.assertTrue(self.button(teacher, "Save attendance").disabled)
+        table = teacher.dataframe[0].value
+        self.assertEqual(list(table.Status), ["Review", "Review"])
+        self.assertEqual(list(table.Source), ["Checked in", "Manual review"])
+        self.assertFalse(any(name == "save" for name, _ in self.calls))
+
+    def test_closed_or_cancelled_never_offers_checkin(self):
+        self.db.start_session(6, 22, 10)
+        self.db.close_session(6, TOKEN)
+        student = self.dashboard("student")
+        self.assertTrue(any("Check-in closed" in c.value for c in student.caption))
+        self.assertNotIn("Mark present", [b.label for b in student.button])
+        self.db.close_session(6, TOKEN, cancel=True)
+        self.click(student, "Refresh sessions")
+        self.assertNotIn("Mark present", [b.label for b in student.button])
+
+    def test_manual_save_only_sends_trusted_ids_and_boolean_decisions(self):
+        from src.components import dialog_attendance_results as dialog
+
+        rows = [{"Name": "A", "ID": 4, "Status": "Review", "Source": "Checked in"}]
+        with patch.object(
+            dialog.st, "data_editor", return_value=[dict(rows[0], Status="Present")]
+        ):
+            app = AppTest.from_string(
+                "import streamlit as st\n"
+                "from src.components.dialog_attendance_results import review_editor\n"
+                "review_editor(st.session_state.rows,22,st.session_state.token,mode='timed')"
+            )
+            app.session_state["teacher_data"] = {"teacher_id": 6}
+            app.session_state["token"] = TOKEN
+            app.session_state["rows"] = rows
+            app.run()
+            self.click(app, "Save attendance")
+        self.assertEqual(
+            self.calls,
+            [
+                (
+                    "save",
+                    {
+                        "p_teacher": 6,
+                        "p_subject": 22,
+                        "p_session": TOKEN,
+                        "p_mode": "timed",
+                        "p_revision": None,
+                        "p_decisions": [{"student_id": 4, "is_present": True}],
+                    },
+                )
+            ],
+        )
+
+    def test_record_edit_uses_original_roll_and_version(self):
+        from src.screens import teacher_screen
+
+        record = {
+            "timestamp": "2026-12-31T04:00:00+00:00",
+            "subjects": SUBJECT,
+            "subject_id": 22,
+            "student_id": 5,
+            "session_id": TOKEN,
+            "is_present": True,
+        }
+        row = {
+            "student_id": 5,
+            "students": {"name": "Former student"},
+            "is_present": True,
+            "attendance_sessions": {"revision": 2},
+        }
+        with patch.multiple(
+            teacher_screen,
+            get_attendance_for_teacher=Mock(return_value=[record]),
+            get_saved_roll=Mock(return_value=[row]),
+        ):
+            app = self.dashboard("teacher")
+            self.click(app, "Records")
+            self.click(app, "Correct attendance")
+            self.assertIn("Former student", list(app.dataframe[-1].value.Name))
+            teacher_screen.get_saved_roll.assert_called_once_with(6, 22, TOKEN)
+        self.result = "stale"
+        with self.assertRaisesRegex(self.db.ClassroomError, "updated"):
+            self.db.create_attendance(
+                [record], teacher_id=6, session_id=TOKEN, mode="edit", revision=2
+            )
+        self.assertEqual(self.calls[-1][1]["p_revision"], 2)
+
+    def test_missing_and_mixed_subjects_fail_before_write(self):
+        for logs in [[], [{"subject_id": 1}, {"subject_id": 2}]]:
+            with self.assertRaises(self.db.ClassroomError):
+                self.db.create_attendance(
+                    logs, teacher_id=6, session_id=TOKEN, mode="single"
+                )
+        self.assertFalse(self.calls)

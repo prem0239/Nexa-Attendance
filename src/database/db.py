@@ -127,27 +127,72 @@ def get_student_subjects(student_id):
 
     return response.data
     
+def _attendance_pages(make_query):
+    # PostgREST may return fewer than the requested 500 records per page.
+    rows = []
+    expected = None
+    while True:
+        page = make_query().order("id").range(len(rows), len(rows) + 499).execute()
+        if (
+            page.count is None
+            or page.data is None
+            or (expected is not None and page.count != expected)
+        ):
+            raise ValueError("Attendance changed while loading")
+        expected = page.count
+        rows.extend(page.data)
+        if len(rows) == expected:
+            return rows
+        if not page.data or len(rows) > expected:
+            raise ValueError("Incomplete attendance")
+
+
 def get_student_attendance(student_id):
-    response = supabase.table('attendance_logs').select('*, subjects(*)').eq('student_id', student_id).execute()
+    return _attendance_pages(
+        lambda: (
+            supabase.table("attendance_logs")
+            .select("id, subject_id, is_present", count="exact")
+            .eq("student_id", student_id)
+        )
+    )
 
-    return response.data
-
-def create_attendance(logs):
-    response = supabase.table('attendance_logs').insert(logs).execute()
-    return response.data
 
 def get_attendance_for_teacher(teacher_id):
-    response = supabase.table('attendance_logs').select("* , subjects!inner(*)").eq('subjects.teacher_id', teacher_id).execute()
+    return _attendance_pages(
+        lambda: (
+            supabase.table("attendance_logs")
+            .select(
+                "id,timestamp,subject_id,session_id,student_id,is_present,"
+                "subjects!inner(name,subject_code,teacher_id)",
+                count="exact",
+            )
+            .eq("subjects.teacher_id", teacher_id)
+        )
+    )
 
-    return response.data
+
+def get_saved_roll(teacher_id, subject_id, session_id):
+    return _attendance_pages(
+        lambda: (
+            supabase.table("attendance_logs")
+            .select(
+                "id,student_id,is_present,students(name),subjects!inner(teacher_id),"
+                "attendance_sessions!inner(revision)",
+                count="exact",
+            )
+            .eq("subjects.teacher_id", teacher_id)
+            .eq("subject_id", subject_id)
+            .eq("session_id", session_id)
+        )
+    )
 
 
-def get_face_roster(subject_id=None):
+def get_face_roster(subject_id=None, *, include_faces=True):
     """Load the minimum fields for one scan, across Supabase result pages."""
     rows = {}
     offset = 0
     expected = None
-    fields = "student_id,name,face_embedding"
+    fields = "student_id,name,face_embedding" if include_faces else "student_id,name"
     while True:
         if subject_id is None:
             query = supabase.table("students").select(fields, count="exact")

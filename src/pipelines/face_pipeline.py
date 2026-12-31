@@ -55,31 +55,83 @@ class Finding:
     issue: str = ""
 
 
+def _scan_view(detector, view, scale, x0, y0, width, height):
+    """Report original-image coordinates. Ignore faces clipped by an internal seam."""
+    h, w = view.shape[:2]
+    if scale != 1:
+        view = cv2.resize(
+            view,
+            (max(1, round(w * scale)), max(1, round(h * scale))),
+            interpolation=cv2.INTER_AREA if scale < 1 else cv2.INTER_LINEAR,
+        )
+    sh, sw = view.shape[:2]
+    detector.setInputSize((sw, sh))
+    _, faces = detector.detect(cv2.cvtColor(view, cv2.COLOR_RGB2BGR))
+    if faces is None:
+        return
+    for face in faces:
+        x, y, fw, fh = face[:4]
+        left = max(0, int(x * w / sw))
+        top = max(0, int(y * h / sh))
+        right = min(w, int((x + fw) * w / sw))
+        bottom = min(h, int((y + fh) * h / sh))
+        if right <= left or bottom <= top:
+            continue
+        if (
+            (x0 > 0 and left < 3)
+            or (y0 > 0 and top < 3)
+            or (x0 + w < width and right > w - 3)
+            or (y0 + h < height and bottom > h - 3)
+        ):
+            continue
+        yield float(face[-1]), (x0 + left, y0 + top, x0 + right, y0 + bottom)
+
+
+def _tile_starts(length, size=1024, overlap=160):
+    if length <= size:
+        return [0]
+    steps = int(np.ceil((length - size) / (size - overlap)))
+    return [round(n * (length - size) / steps) for n in range(steps + 1)]
+
+
+def _same_box(a, b):
+    w = max(0, min(a[2], b[2]) - max(a[0], b[0]))
+    h = max(0, min(a[3], b[3]) - max(a[1], b[1]))
+    common = w * h
+    area_a = (a[2] - a[0]) * (a[3] - a[1])
+    area_b = (b[2] - b[0]) * (b[3] - b[1])
+    return common >= 0.42 * (area_a + area_b - common) or common >= 0.85 * min(
+        area_a, area_b
+    )
+
+
+def _merge_views(candidates):
+    kept = []
+    for _, box in sorted(candidates, reverse=True):
+        if not any(_same_box(box, existing) for existing in kept):
+            kept.append(box)
+    return sorted(kept)
+
+
 def detect_faces(rgb, *, classroom):
-    """Detect on a bounded image and return clipped boxes at original resolution."""
+    """Combine the full frame with overlapping close views for distant faces."""
     height, width = rgb.shape[:2]
     if min(width, height) < 48:
         return []
+    detector = cv2.FaceDetectorYN.create(str(MODEL), "", (320, 320), 0.80, 0.30)
     scale = min(1.0, (1920 if classroom else 640) / max(height, width))
-    resized = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
-    # A local detector avoids sharing mutable input sizes across Streamlit sessions.
-    detector = cv2.FaceDetectorYN.create(
-        str(MODEL), "", (resized.shape[1], resized.shape[0]), 0.80, 0.30
-    )
-    _, faces = detector.detect(cv2.cvtColor(resized, cv2.COLOR_RGB2BGR))
-    if faces is None:
-        return []
-    boxes = []
-    for x, y, w, h in faces[:, :4] / scale:
-        box = (
-            max(0, int(x)),
-            max(0, int(y)),
-            min(width, int(x + w)),
-            min(height, int(y + h)),
-        )
-        if box[2] > box[0] and box[3] > box[1]:
-            boxes.append(box)
-    return sorted(boxes)
+    candidates = list(_scan_view(detector, rgb, scale, 0, 0, width, height))
+    if not classroom:
+        # Do not merge separate selfie detections. Multiple faces must fail sign-in.
+        return sorted(box for _, box in candidates)
+
+    # read_photo bounds input to 2560 px on the long side (at most 3 x 3 crops).
+    if max(height, width) >= 480:
+        for y in _tile_starts(height):
+            for x in _tile_starts(width):
+                tile = rgb[y : y + 1024, x : x + 1024]
+                candidates.extend(_scan_view(detector, tile, 1.5, x, y, width, height))
+    return _merge_views(candidates)
 
 
 def quality_issue(crop, *, classroom):
@@ -137,13 +189,22 @@ def scan_selfie(image):
 def analyze_class(image, index):
     """One finding per box, including low quality, unknown and ambiguous faces."""
     rgb = np.ascontiguousarray(image, dtype=np.uint8)
-    findings = []
-    for box in detect_faces(rgb, classroom=True):
+    boxes = detect_faces(rgb, classroom=True)
+    vectors, issues = [], {}
+    for box in boxes:
         try:
+            # Always extract from the original pixels, never from the enlarged tile.
             sample = extract_sample(rgb, box, classroom=True)
-            findings.append(Finding(box, index.match(sample.vector)))
+            vectors.append(sample.vector)
         except ValueError as exc:
-            findings.append(Finding(box, Match("quality"), str(exc)))
+            issues[box] = str(exc)
+    matches = iter(index.match_many(vectors))
+    findings = [
+        Finding(box, Match("quality"), issues[box])
+        if box in issues
+        else Finding(box, next(matches))
+        for box in boxes
+    ]
     # Two different boxes claiming one ID in the same picture are a conflict.
     seen, conflicts = set(), set()
     for finding in findings:

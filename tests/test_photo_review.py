@@ -83,6 +83,7 @@ class TeacherPhotoTest(unittest.TestCase):
             )
             app.session_state["attendance_images"] = [Image.new("RGB", (320, 240))]
             app.session_state["rows"] = rows
+            app.session_state["teacher_data"] = {"teacher_id": 7}
             app.run()
             button = next(
                 button for button in app.button if button.label == "Save attendance"
@@ -91,6 +92,8 @@ class TeacherPhotoTest(unittest.TestCase):
             button.click().run()
             self.assertFalse(app.exception)
             save.assert_called_once()
+            self.assertEqual(save.call_args.kwargs["teacher_id"], 7)
+            self.assertEqual(save.call_args.kwargs["mode"], "single")
             logs = save.call_args.args[0]
             self.assertEqual(len(logs), 1)
             self.assertEqual(logs[0]["student_id"], 11)
