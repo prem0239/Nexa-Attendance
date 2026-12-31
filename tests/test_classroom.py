@@ -76,8 +76,16 @@ class ClassroomTest(unittest.TestCase):
         self.calls.append((name, params))
         if name == "review":
             return httpx.Response(200, json={"session": self.session})
-        if name == "start":
+        if name == "qr":
+            if not self.session or params["p_session"] != TOKEN:
+                return httpx.Response(200, json={"open": False})
+            return httpx.Response(
+                200, json={"open": True, "seconds": 30, "code": TOKEN}
+            )
+        if name in ("start", "start_verified"):
             self.session = {
+                "verified": name == "start_verified",
+                "radius_m": params.get("p_radius"),
                 "open": True,
                 "id": TOKEN,
                 "checkins": [],
@@ -96,7 +104,7 @@ class ClassroomTest(unittest.TestCase):
                     }
                 )
             return httpx.Response(200, json={"sessions": items})
-        if name == "checkin":
+        if name in ("checkin", "checkin_verified"):
             self.session["checkins"].append(params["p_student"])
             return httpx.Response(200, json="submitted")
         if name == "close":
@@ -142,6 +150,7 @@ class ClassroomTest(unittest.TestCase):
             [
                 ("review", {"p_teacher": None, "p_subject": None}),
                 ("student", {"p_student": None}),
+                ("qr", {"p_teacher": None, "p_session": None}),
             ],
         )
 
@@ -149,6 +158,7 @@ class ClassroomTest(unittest.TestCase):
         student = self.dashboard("student")
         self.assertNotIn("Mark present", [b.label for b in student.button])
         teacher = self.dashboard("teacher")
+        teacher.toggle[0].set_value(False).run()
         self.click(teacher, "Start session")
         self.assertIn(
             ("start", {"p_subject": 22, "p_teacher": 6, "p_minutes": 10}), self.calls
@@ -257,3 +267,112 @@ class ClassroomTest(unittest.TestCase):
                     logs, teacher_id=6, session_id=TOKEN, mode="single"
                 )
         self.assertFalse(self.calls)
+
+    def test_verified_session_motion_before_qr_and_one_submission(self):
+        from src.components import verification
+
+        teacher = self.dashboard("teacher")
+        self.assertTrue(teacher.toggle[0].value)
+        self.assertFalse(teacher.toggle[1].value)
+        self.click(teacher, "Start session")
+        self.assertTrue(self.session["verified"])
+        self.assertIsNone(self.session["radius_m"])
+        self.assertIn(("qr", {"p_teacher": 6, "p_session": TOKEN}), self.calls)
+        self.assertTrue(any("30 seconds" in c.value for c in teacher.caption))
+        student = self.dashboard("student")
+        with (
+            patch.object(verification, "capture", return_value=None) as camera,
+            patch.object(verification, "verify_motion") as face,
+            patch.object(verification, "get_face_roster", return_value=[]) as roster,
+        ):
+            self.click(student, "Mark present")
+            self.assertEqual(camera.call_args.args[0], "motion")
+            self.assertFalse(self.session["checkins"])
+            self.assertNotIn("frames", student.session_state["class_check"])
+            student.session_state["class_check"]["until"] -= 8
+            camera.side_effect = [{"frames": ["a", "b", "c", "d"]}, None]
+            student.run()
+            self.assertFalse(student.exception)
+            self.assertEqual(camera.call_args.args[0], "qr")
+            self.assertFalse(self.session["checkins"])
+            face.assert_called_once()
+            self.assertEqual(face.call_args.args[2], 4)
+            roster.assert_called_once_with(22)
+            camera.side_effect = [{"code": "NEXA3:" + TOKEN.replace("-", "").upper()}]
+            student.run()
+            self.assertFalse(student.exception)
+        self.assertNotIn("class_check", student.session_state)
+        self.assertEqual(self.session["checkins"], [4])
+        self.assertIn(
+            (
+                "checkin_verified",
+                {
+                    "p_student": 4,
+                    "p_session": TOKEN,
+                    "p_code": TOKEN,
+                    "p_accuracy": None,
+                    "p_lat": None,
+                    "p_lon": None,
+                },
+            ),
+            self.calls,
+        )
+        self.assertIn("Waiting", student.success[0].value)
+
+    def test_verified_failure_stays_at_camera_and_expiry_clears(self):
+        from src.components import verification
+
+        self.db.start_verified(6, 22, 10)
+        student = self.dashboard("student")
+        with (
+            patch.object(verification, "capture", side_effect=[{"frames": []}, None]),
+            patch.object(verification, "get_face_roster", return_value=[]),
+        ):
+            self.click(student, "Mark present")
+            self.assertEqual(student.session_state["class_check"]["stage"], "motion")
+            self.assertEqual(student.session_state["class_check"]["attempt"], 1)
+            student.session_state["class_check"]["until"] = -1
+            student.run()
+        self.assertNotIn("class_check", student.session_state)
+        self.assertFalse(self.session["checkins"])
+
+    def test_geofence_cannot_start_without_location(self):
+        from src.components import classroom
+
+        teacher = self.dashboard("teacher")
+        with patch.object(classroom, "capture", return_value=None) as gps:
+            teacher.toggle[1].set_value(True).run()
+            self.assertNotIn("Start session", [btn.label for btn in teacher.button])
+            self.assertIsNone(self.session)
+            gps.return_value = {
+                "location": {"accuracy": 2, "age": 3, "lat": 22, "lon": 72}
+            }
+            teacher.run()
+        self.assertFalse(teacher.exception)
+        self.assertEqual(self.session["radius_m"], 100)
+        self.assertIn(
+            (
+                "start_verified",
+                {
+                    "p_teacher": 6,
+                    "p_subject": 22,
+                    "p_minutes": 10,
+                    "p_radius": 100,
+                    "p_lat": 22,
+                    "p_lon": 72,
+                    "p_accuracy": 2,
+                },
+            ),
+            self.calls,
+        )
+
+    def test_unmounted_or_closed_session_clears_pending_face_check(self):
+        self.db.start_verified(6, 22, 10)
+        student = self.dashboard("student")
+        self.click(student, "Mark present")
+        self.assertIn("class_check", student.session_state)
+        self.session["open"] = False
+        student.run()
+        self.assertFalse(student.exception)
+        self.assertNotIn("class_check", student.session_state)
+        self.assertFalse(self.session["checkins"])

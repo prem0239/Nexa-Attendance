@@ -46,6 +46,7 @@ class Sample:
     tilt: float  # Degrees of eye line rotation.
     turn: float  # Signed horizontal nose position in eye-distance units.
     nod: float  # Vertical nose position in eye-distance units.
+    mouth: float = 0.0  # Separation of the inner lips in eye-distance units.
 
 
 @dataclass(frozen=True)
@@ -173,7 +174,8 @@ def extract_sample(rgb, box, *, classroom):
         )
     with _INFERENCE:
         vector = np.asarray(recognizer.compute_face_descriptor(rgb, shape, 1))
-    return Sample(vector, float(tilt), float(turn), float(nod))
+    mouth = np.linalg.norm(points[62] - points[66]) / scale
+    return Sample(vector, float(tilt), float(turn), float(nod), float(mouth))
 
 
 def scan_selfie(image):

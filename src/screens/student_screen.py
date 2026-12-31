@@ -6,6 +6,7 @@ from PIL import Image
 from src.components.classroom import student_checkin
 from src.components.dialog_enroll import enroll_dialog
 from src.components.subject_card import subject_card
+from src.components.verification import student_verification
 from src.database.classroom import student_sessions
 from src.database.db import (
     create_student,
@@ -38,6 +39,34 @@ def student_dashboard():
     student = st.session_state.student_data
     student_id = student["student_id"]
     dashboard_heading("Student", student["name"])
+
+    if st.session_state.get("check_notice"):
+        st.info(st.session_state.pop("check_notice"))
+    if flow := st.session_state.get("class_check"):
+        try:
+            active = student_sessions(student_id)
+            subject_id = next(
+                (sid for sid, item in active.items() if item["id"] == flow["session"]),
+                None,
+            )
+            subject = next(
+                (
+                    row["subjects"]
+                    for row in get_student_subjects(student_id)
+                    if row["subjects"]["subject_id"] == subject_id
+                ),
+                None,
+            )
+        except Exception:
+            st.warning(
+                "Couldn’t refresh your class. Try again or ask for teacher review."
+            )
+            if st.button("Back to my subjects"):
+                st.session_state.pop("class_check", None)
+                st.rerun()
+            return
+        student_verification(student_id, subject, active.get(subject_id))
+        return
 
     with st.container(
         horizontal=True, horizontal_alignment="distribute", vertical_alignment="center"
@@ -118,6 +147,7 @@ def student_screen():
 
 def start_student_session(student):
     reset_capture()
+    st.session_state.pop("class_check", None)
     st.session_state.is_logged_in = True
     st.session_state.user_role = "student"
     # Do not carry biometric descriptors into the dashboard session.

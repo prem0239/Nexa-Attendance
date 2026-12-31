@@ -2,6 +2,7 @@ from base64 import b64encode
 
 import streamlit as st
 
+from src.components.verification import capture
 from src.database.classroom import classroom_available
 from src.ui.base_layout import MARK
 
@@ -18,13 +19,16 @@ def portal_guide():
         "Choose Join subject and enter your teacher’s code in uppercase or lowercase. "
         "You can also paste the invitation link or scan the QR code. "
         "When your teacher starts a session, select Refresh sessions, then Mark present "
-        "on the correct subject. Your check-in stays pending until the teacher saves attendance."
+        "on the correct subject. For verified check-in, follow the camera prompts, then scan the "
+        "rotating classroom QR. Some classes also require a one-time location check. "
+        "Your teacher reviews each check-in before saving."
     )
     st.subheader("Teachers")
     st.write(
         "Sign in or create an account. Add a subject and share its code or "
-        "QR link with your class. Select Start session to open timed check-in, then "
-        "Close check-in to review students alongside optional class photos. "
+        "QR link with your class. Select Start session and display the classroom QR. "
+        "It changes every 30 seconds. The location check is optional and off by default. "
+        "Use Close check-in to review students alongside optional class photos. "
         "Correct each status before saving. Use Records to correct a saved session. "
         "You can also take attendance directly with photos, voice or a manual roll call."
     )
@@ -36,6 +40,7 @@ def portal_guide():
             available = False
         if available:
             st.success("Student check-in and teacher review are connected.")
+            capture("support", "classroom-device-support")
         else:
             st.warning("Classroom check-in is unavailable. Try again shortly.")
 
@@ -66,6 +71,9 @@ def header(role):
                 del st.session_state[f"{role}_data"]
                 for key in (
                     "face_steps",
+                    "class_check",
+                    "check_notice",
+                    "display_qr",
                     "attendance_images",
                     "photo_subject",
                     "review_context",

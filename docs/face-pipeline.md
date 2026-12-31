@@ -2,7 +2,7 @@
 
 ## Classroom sessions
 
-See [Classroom attendance](classroom-attendance.md) for timed check-in, teacher review, corrections and deployment.
+See [Classroom attendance](classroom-attendance.md) for rotating QR codes, the separate live motion check, optional location, teacher review and deployment.
 
 ## What changes for students and teachers
 

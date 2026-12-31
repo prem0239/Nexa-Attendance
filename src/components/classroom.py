@@ -5,7 +5,9 @@ from zoneinfo import ZoneInfo
 
 import streamlit as st
 
+from src.components.verification import begin, capture, qr_display
 from src.database import classroom
+from src.pipelines.checkin import location_fix
 
 IST = ZoneInfo("Asia/Kolkata")
 
@@ -27,6 +29,11 @@ def student_checkin(student_id, item):
         st.caption(
             f"Check-in closes {local_time(item['closes_at'])}. Your teacher reviews each submission."
         )
+        if item.get("verified"):
+            checks = "Live face check · Classroom QR"
+            if item["radius_m"]:
+                checks += f" · Within {item['radius_m']} m"
+            st.caption(checks)
         if st.button(
             "Mark present",
             key=f"checkin-{item['id']}",
@@ -34,6 +41,9 @@ def student_checkin(student_id, item):
             icon=":material/how_to_reg:",
             width="stretch",
         ):
+            if item.get("verified"):
+                begin(student_id, item)
+                st.rerun()
             try:
                 classroom.submit_checkin(student_id, item["id"])
             except classroom.ClassroomError as exc:
@@ -92,10 +102,28 @@ def teacher_session(teacher_id, subject_id, total):
 
     with st.container(key="class-session", border=True):
         if not session:
+            st.session_state.pop("display_qr", None)
             st.subheader("Student check-in")
             st.write(
                 "Open a timed session for this subject. Students can mark themselves present while you take class photos."
             )
+            verified = st.toggle(
+                "Require a live face check and rotating QR",
+                value=True,
+                key=f"verify-class-{subject_id}",
+            )
+            geo = False
+            if verified:
+                st.caption(
+                    "Show your screen to the class. The QR changes every 30 seconds."
+                )
+                geo = st.toggle(
+                    "Require students to be nearby", key=f"geo-class-{subject_id}"
+                )
+            else:
+                st.caption(
+                    "Standard check-in uses student sign-in and your review only."
+                )
             duration, start = st.columns(2, vertical_alignment="bottom")
             minutes = duration.selectbox(
                 "Check-in duration",
@@ -103,14 +131,49 @@ def teacher_session(teacher_id, subject_id, total):
                 index=2,
                 format_func=lambda n: f"{n} min",
             )
-            if start.button(
+            if geo:
+                radius = start.selectbox(
+                    "Class radius",
+                    [50, 100, 200, 500],
+                    index=1,
+                    format_func=lambda r: f"{r} m",
+                )
+                st.caption(
+                    "Start from the classroom. We use your approximate position as the center until the session closes. Student locations are checked once and aren’t saved in attendance."
+                )
+                if total:
+                    result = capture(
+                        "location", f"room-{subject_id}-{minutes}-{radius}"
+                    )
+                    if isinstance(result, dict):
+                        try:
+                            fix = location_fix(result.get("location"), radius)
+                        except ValueError as exc:
+                            st.warning(str(exc))
+                        else:
+                            _change(
+                                classroom.start_verified,
+                                teacher_id,
+                                subject_id,
+                                minutes,
+                                radius,
+                                fix,
+                            )
+                        if st.button("Retry location", key=f"retry-room-{subject_id}"):
+                            st.rerun()
+            elif start.button(
                 "Start session",
                 type="primary",
                 width="stretch",
                 icon=":material/timer:",
                 disabled=not total,
             ):
-                _change(classroom.start_session, teacher_id, subject_id, minutes)
+                _change(
+                    classroom.start_verified if verified else classroom.start_session,
+                    teacher_id,
+                    subject_id,
+                    minutes,
+                )
             if not total:
                 st.caption("Enroll at least one student to start.")
             else:
@@ -129,6 +192,12 @@ def teacher_session(teacher_id, subject_id, total):
             st.caption(
                 f"Started {local_time(session['opened_at'])}. Review with or without class photos."
             )
+        if session["open"] and session.get("verified"):
+            if session["radius_m"]:
+                st.caption(f"Location check active · {session['radius_m']} m radius")
+            qr_display(teacher_id, session["id"])
+        else:
+            st.session_state.pop("display_qr", None)
         if session["open"]:
             refresh, finish, cancel = st.columns(3, vertical_alignment="center")
             if finish.button("Close check-in", type="primary", width="stretch"):
