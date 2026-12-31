@@ -11,7 +11,7 @@ def portal_guide():
     st.write(
         "Choose Sign up to enter your name, take five guided photos and create your "
         "account. After the first photo, use Restart camera or Upload photo if the camera stalls. A voice sample is optional. If you already have a profile, "
-        "choose Sign in and follow both camera prompts."
+        "choose Sign in and take one photo facing the camera."
     )
     st.write(
         "Choose Join subject and enter your teacher’s code in uppercase or lowercase. "

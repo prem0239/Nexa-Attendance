@@ -1,4 +1,3 @@
-import secrets
 from time import monotonic
 
 import streamlit as st
@@ -132,7 +131,7 @@ def capture_student(mode):
     if signup:
         register_with_photos(state)
     else:
-        sign_in_with_photos(state)
+        sign_in_with_photo(state)
 
 
 def checked_roster():
@@ -293,50 +292,35 @@ def finish_registration(name, samples, generation):
         start_student_session(created[0])
 
 
-def sign_in_with_photos(state):
-    previous = state["samples"]
-    step = len(previous)
-    pose = state.get("challenge", "front")
-    st.caption("Take two photos of just yourself. Follow the prompt for each photo.")
-    st.progress(step / 2, text=f"Photo {step + 1} of 2")
-    key = f"signin-{st.session_state.get('face_generation', 0)}-{step}"
-    with st.form(f"capture-{key}", enter_to_submit=False):
-        photo = st.camera_input(GUIDANCE[pose], key=f"photo-{key}")
-        submitted = st.form_submit_button(
-            "Sign in" if previous else "Continue", type="primary", width="stretch"
-        )
-    if previous and st.button("Start over", width="stretch"):
-        reset_capture()
-        st.rerun()
-    if not submitted:
-        return
+def sign_in_with_photo(state):
+    st.caption("Take one photo of just yourself to sign in.")
+    if state.get("notice"):
+        st.warning(state["notice"])
+    generation = st.session_state.get("face_generation", 0)
+    key = f"signin-{generation}-{state.get('attempt', 0)}"
+    photo = st.camera_input(GUIDANCE["front"], key=f"photo-{key}")
+    if st.button("Restart camera", key=f"retry-{key}", width="stretch"):
+        retry_capture(state)
     if not photo:
-        st.warning("Take a photo to continue.")
         return
+
     with st.spinner("Checking your photo…"):
         try:
-            sample = read_sample(photo, pose, previous)
+            sample = read_sample(photo, "front", [])
         except ValueError as exc:
-            st.warning(str(exc))
-            return
+            retry_capture(state, str(exc))
         roster = checked_roster()
         if roster is None:
             return
         students, index = roster
         result = index.match(sample.vector)
         if result.status == "unknown":
-            st.info("No profile matched. Retake your photo or select Sign up above.")
-            return
-        if result.status != "matched" or (
-            previous and result.student_id != state["id"]
-        ):
-            st.warning("The match is uncertain. Retake the photo in even light.")
-            return
-        if not previous:
-            state["id"] = result.student_id
-            state["challenge"] = secrets.choice(("tilt", "side"))
-            state["expires"] = monotonic() + 90
-            previous.append(sample)
-            st.rerun()
+            retry_capture(
+                state, "No profile matched. Retake your photo or select Sign up above."
+            )
+        if result.status != "matched":
+            retry_capture(
+                state, "The match is uncertain. Retake your photo in even light."
+            )
         student = next(s for s in students if int(s["student_id"]) == result.student_id)
         start_student_session(student)

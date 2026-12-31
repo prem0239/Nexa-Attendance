@@ -2,7 +2,7 @@
 
 ## What changes for students and teachers
 
-- Existing accounts keep their 128-value Dlib profile. Sign in facing forward, then follow the random turn or tilt prompt within 90 seconds. Both captures must agree on the student. Select **Start over** to reset.
+- Existing accounts keep their 128-value Dlib profile. Select **Sign in** and take one front-facing camera photo. A clear, unique match opens your dashboard immediately. A failed attempt resets the camera for a retake.
 - New accounts use five views. Each accepted photo advances automatically and gives you five minutes for the next step. Look straight ahead, turn a little to either side, turn the other way, raise your chin, then lower it. Keep both eyes visible. The app saves the average of five consistent descriptors in the existing column. The camera photos stay out of the database. The first photo requires the camera. For photos 2 through 5, use **Restart camera** or **Upload photo** if the camera stalls. A failed photo keeps your accepted views. Use **Retake previous photo** to go back one step. After all five pass, add an optional voice recording and select **Create account**.
 - Teachers select a subject, add photos and select **Analyze photos**. Green boxes suggest a match. Orange boxes flag issues. A source like “Photo 2 #3 (0.320)” points to face 3 in photo 2. The number in parentheses is a distance. Smaller distances indicate closer matches.
 - Check every suggestion, especially if visitors are in the room. Click any **Status** cell to correct it. Set each **Review** row to **Present** or **Absent** after checking the student. A missed face alone cannot record an absence. To retake a group photo, close the dialog and add another photo, or discard the set and start again.
@@ -16,7 +16,7 @@ The app corrects phone orientation, checks the face crop for size, exposure and 
 
 The initial match distance limit is 0.46. When multiple IDs exist, the next nearest student must be at least 0.065 farther away. Distances above the limit through 0.55 and small margins go to review. Distances beyond 0.55 are unknown. Registration checks all five descriptors and their average for possible duplicates. These starting values need validation on the intended cameras and roster sizes. One-person rosters have no second candidate.
 
-A bad nonempty profile blocks student access until corrected, so a partial search cannot grant access or create a duplicate. A teacher can still confirm attendance manually. The randomized pose check tests consistency across two photos. It cannot reliably rule out printed photos, video or other replay attacks. Use an independent authentication factor before relying on face sign-in for sensitive records.
+A bad nonempty profile blocks student access until corrected, so a partial search cannot grant access or create a duplicate. A teacher can still confirm attendance manually. One photo cannot prove liveness or rule out a replay using a print or screen. Use an independent authentication factor before relying on face sign-in for sensitive records.
 
 ## Test and calibrate
 

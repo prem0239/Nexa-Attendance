@@ -49,9 +49,6 @@ class StudentAccessTest(unittest.TestCase):
                 get_student_attendance=Mock(return_value=[]),
             )
         )
-        self.enterContext(
-            patch.object(student_screen.secrets, "choice", return_value="tilt")
-        )
         image = io.BytesIO()
         Image.new("RGB", (4, 4)).save(image, format="JPEG")
         self.photo = ("test.jpg", image.getvalue(), "image/jpeg")
@@ -96,9 +93,8 @@ class StudentAccessTest(unittest.TestCase):
     def test_sign_in_existing_student(self):
         self.choose("Sign in")
         self.submit()
-        self.assertNotIn("student_data", self.app.session_state)
-        self.assertIn("Tilt", self.app.camera_input[0].label)
-        self.submit(sample(0.08, tilt=17))
+        self.scan.assert_called_once()
+        self.assertFalse(self.app.camera_input)
         self.assertEqual(self.app.session_state["student_data"], self.known)
         self.assertNotIn("face_steps", self.app.session_state)
         self.create.assert_not_called()
@@ -106,7 +102,7 @@ class StudentAccessTest(unittest.TestCase):
     def test_sign_in_unknown_face_never_creates_a_profile(self):
         self.choose("Sign in")
         self.submit(sample(1))
-        self.assertIn("Sign up", self.app.info[0].value)
+        self.assertIn("Sign up", self.app.warning[0].value)
         self.assertNotIn("student_data", self.app.session_state)
         self.create.assert_not_called()
 
@@ -169,25 +165,38 @@ class StudentAccessTest(unittest.TestCase):
             self.assertNotIn("student_data", self.app.session_state)
         self.create.assert_not_called()
 
-    def test_challenge_rejects_same_frame_wrong_pose_and_different_identity(self):
-        self.roster.append({**self.new, "face_embedding": sample(0.35).vector})
+    def test_single_photo_requires_front_view_and_clear_match(self):
         self.choose("Sign in")
-        self.submit()
-        for frame in [sample(0, tilt=17), sample(0.05), sample(0.33, tilt=17)]:
+        self.assertFalse(self.app.file_uploader)
+        for frame in [sample(0, tilt=17), sample(0, turn=0.25), sample(0.5)]:
             self.submit(frame)
             self.assertTrue(self.app.warning)
+            self.assertIsNone(self.app.camera_input[0].value)
             self.assertNotIn("student_data", self.app.session_state)
+        self.submit(sample(0.05))
+        self.assertEqual(self.app.session_state["student_data"], self.known)
 
-    def test_expired_challenge_and_switching_modes_clear_progress(self):
-        self.choose("Sign in")
-        self.submit()
+    def test_expired_registration_and_switching_modes_clear_progress(self):
+        self.choose("Sign up")
+        self.submit(sample(1))
         self.app.session_state["face_steps"]["expires"] = -1
         self.app.run()
         self.assertFalse(self.app.session_state["face_steps"]["samples"])
-        self.submit()
-        self.choose("Sign up")
+        self.submit(sample(1))
+        self.choose("Sign in")
         self.assertFalse(self.app.session_state["face_steps"]["samples"])
         self.assertNotIn("student_data", self.app.session_state)
+        self.submit(sample(0.1))
+        self.assertEqual(self.app.session_state["student_data"], self.known)
+
+    def test_one_photo_rejects_multiple_faces_and_retries(self):
+        self.choose("Sign in")
+        self.scan.side_effect = [ValueError("only you"), sample(0.03)]
+        self.submit()
+        self.assertIn("only you", self.app.warning[0].value)
+        self.assertNotIn("student_data", self.app.session_state)
+        self.submit()
+        self.assertEqual(self.app.session_state["student_data"], self.known)
 
     def test_registration_rechecks_all_samples_against_fresh_roster(self):
         self.choose("Sign up")
