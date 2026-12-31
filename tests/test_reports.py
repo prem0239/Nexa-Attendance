@@ -12,6 +12,7 @@ from openpyxl import load_workbook
 from postgrest import SyncPostgrestClient
 from streamlit.testing.v1 import AppTest
 
+from src import report_options
 from src.analytics import (
     counts,
     history,
@@ -22,6 +23,7 @@ from src.analytics import (
     subject_totals,
     summaries,
 )
+from src.components.reports import calendar_html
 from src.report_files import ROSTER_COLUMNS, csv_bytes, pdf_bytes, read_roster, workbook
 
 STUDENT = {"name": "Asha", "student_id": 4}
@@ -92,7 +94,6 @@ class AnalyticsTest(unittest.TestCase):
                 plan(*invalid)
 
     def test_local_dates_week_month_and_multiple_classes(self):
-        from src.components.reports import calendar_html
 
         items = saved_entries(ROWS[:3], student=STUDENT)
         self.assertEqual(
@@ -250,8 +251,6 @@ class ReportsUITest(unittest.TestCase):
     def setUp(self):
         from src.database import db
         from src.screens import student_screen, teacher_screen
-
-        from src import report_options
 
         self.enterContext(patch.object(report_options, "EXTENDED", True))
         self.db = db
