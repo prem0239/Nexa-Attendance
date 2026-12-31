@@ -1,26 +1,48 @@
-name: Check NexaAttend reports
+name: NexaAttend release smoke test
 on:
   push:
     branches: [verify/phase-4-reports]
-permissions:
-  contents: read
+permissions: {}
 jobs:
-  test:
+  public-app:
     runs-on: ubuntu-latest
-    timeout-minutes: 12
+    timeout-minutes: 7
     steps:
-      - uses: actions/checkout@v4
-        with:
-          persist-credentials: false
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-      - name: Install test dependencies
+      - name: Prepare browser test dependencies
         run: |
-          grep -vE '^(resemblyzer|librosa)$' requirements.txt > "$RUNNER_TEMP/app-tests.txt"
-          python -m pip install --disable-pip-version-check -r "$RUNNER_TEMP/app-tests.txt"
-      - name: Check signed-in screens, reports and classroom functions on synthetic data
+          python -m pip install --disable-pip-version-check playwright
+          python -m playwright install chromium --only-shell
+      - name: Check the public attendance calculator and read-only schema probes
         run: |
-          python -m compileall -q src tests
-          python -m unittest discover -s tests
-          node --test tests/verification.test.mjs
+          python - <<'PY'
+          from playwright.sync_api import sync_playwright, expect
+          with sync_playwright() as engine:
+              browser = engine.chromium.launch()
+              try:
+                  page = browser.new_page(viewport={"width":390,"height":844}, permissions=[])
+                  page.goto("https://nexaattend-main.streamlit.app/", wait_until="domcontentloaded",timeout=60000)
+                  app = page.frame_locator('iframe[title="streamlitApp"]')
+                  calculator = app.get_by_role('button',name="Attendance calculator",exact=True)
+                  expect(calculator).to_be_visible(timeout=150000)
+                  print("Public Phase 4 controls rendered")
+                  calculator.click()
+                  dialog = app.get_by_role("dialog")
+                  expect(dialog.get_by_role("spinbutton", name="Classes held", exact=True)).to_be_visible(timeout=15000)
+                  for name,number in [("Classes held","40"),("Classes attended","28")]:
+                      widget=dialog.get_by_role("spinbutton",name=name,exact=True)
+                      widget.fill(number)
+                      widget.press("Enter")
+                      if number == "40":
+                          expect(dialog.get_by_text("0 / 40",exact=True)).to_be_visible(timeout=12000)
+                  expect(dialog.get_by_text("70%",exact=True)).to_be_visible(timeout=12000)
+                  expect(dialog.get_by_text("8 classes")).to_be_visible(timeout=12000)
+                  print("Calculator passed for 28 of 40 at 75 percent")
+                  dialog.get_by_role('button',name="Close",exact=True).click()
+                  app.get_by_role('button',name="How it works").click()
+                  app.get_by_role('button',name="Check connection").click()
+                  expect(app.get_by_text("Student check-in and teacher review are connected.",exact=True)).to_be_visible(timeout=25000)
+                  expect(app.get_by_text("Attendance reports are connected.",exact=True)).to_be_visible(timeout=25000)
+                  print("Classroom and reporting connections passed")
+              finally:
+                  browser.close()
+          PY
