@@ -11,7 +11,7 @@ from src.ui.base_layout import MARK, style_base_layout
 
 def main():
     st.set_page_config(
-        page_title="NexaAttend | Attendance & Assistant",
+        page_title="NexaAttend | Live attendance & insights",
         page_icon=MARK,
         layout="wide",
     )

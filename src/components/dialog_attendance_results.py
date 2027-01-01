@@ -10,7 +10,7 @@ from src.pipelines.photo_attendance import confirmed_logs
 
 
 def review_editor(
-    rows, subject_id, token, *, mode="single", revision=None, discard="Discard"
+    rows, subject_id, token, *, mode="single", revision=None, discard="Discard", on_discard=None
 ):
     """Keep IDs and the save token on the server across dialog reruns."""
     statuses = ["Review", "Present", "Absent"]
@@ -36,7 +36,9 @@ def review_editor(
     is_edit = mode == "edit"
     cancel, save = st.columns(2)
     if cancel.button(discard, width="stretch"):
-        if not is_edit:
+        if on_discard is not None:
+            on_discard()
+        elif not is_edit:
             clear_attendance()
         st.rerun()
     if save.button(

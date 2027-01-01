@@ -14,6 +14,7 @@ from src.components.dialog_attendance_results import (
 from src.components.dialog_create_subject import create_subject_dialog
 from src.components.dialog_share_subject import share_subject_dialog
 from src.components.dialog_voice_attendance import voice_attendance_dialog
+from src.components.live_classroom import clear_scan, scan_panel
 from src.components.registration import register_class
 from src.components.subject_card import subject_card
 from src.database.db import (
@@ -48,6 +49,8 @@ def teacher_screen():
 
 
 def teacher_dashboard():
+    # A full app rerun ends the previous camera dialog.
+    clear_scan()
     dashboard_heading("Teacher", st.session_state.teacher_data["name"])
     active = dashboard_nav(
         "teacher",
@@ -123,6 +126,7 @@ def teacher_tab_take_attendance():
     st.session_state.review_context = context
     can_review = not session or not session["open"]
 
+    scan_panel(teacher_id, selected_subject_id, session, selected["total_students"])
     photos, voice = st.columns(2)
     with photos, st.container(key="photo-method", border=True):
         st.subheader("Class photos")

@@ -489,3 +489,23 @@ body:has(.st-key-teacher-dashboard) [role="dialog"] { --action: var(--teal); }
   .st-key-welcome .st-key-welcome-calc { gap: .25rem; }
   .st-key-welcome-calc .stButton button[kind="tertiary"] p { font-size: .84rem; }
 }
+
+/* Live camera and subject-level outlook */
+.st-key-live-classroom, .st-key-class-outlook {
+  padding: 1.25rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background-color: white;
+  box-shadow: var(--shadow);
+}
+.st-key-live-classroom {
+  border-inline-start: .3rem solid var(--teal);
+  background: linear-gradient(115deg,#f0fbf8,white 75%);
+}
+.st-key-live-classroom button[kind="secondary"]:enabled {
+  color: var(--teal);
+  border-color: #95c8c1;
+}
+@media (max-width: 760px) {
+  .st-key-live-classroom, .st-key-class-outlook { padding: .85rem; }
+}

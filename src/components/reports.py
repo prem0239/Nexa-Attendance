@@ -9,6 +9,7 @@ import pandas as pd
 import streamlit as st
 
 from src import report_options
+from src.outlook import MIN_CLASSES, class_rates, outlook
 from src.analytics import (
     group_by,
     history,
@@ -397,6 +398,12 @@ def dashboard(entries, *, teacher, owner):
         _trend(trend, scale, target)
     if not teacher:
         _calendar(selected)
+    elif individual is None:
+        if len({e.subject_id for e in selected}) == 1:
+            with st.container(key="class-outlook", border=True):
+                render_outlook(class_rates(selected))
+        else:
+            st.caption("Choose a single subject and All students for its class attendance outlook.")
     st.subheader("Details and downloads")
     st.caption(
         "Needed is the number of consecutive classes to reach the target within this selection. Rates are shown to one decimal place, rounded down."
@@ -415,3 +422,38 @@ def dashboard(entries, *, teacher, owner):
                 row.pop("Late", None)
                 row.pop("Enrollment", None)
     _downloads(views, owner, dates, target, scope)
+
+
+def render_outlook(rates):
+    """Keep aggregate estimates separate from individual decisions."""
+    st.subheader("Class attendance outlook")
+    result = outlook(rates)
+    if result is None:
+        st.caption(
+            f"{len(rates)} of {MIN_CLASSES} group classes available. Each class needs "
+            "saved decisions for at least two students to count toward an estimate."
+        )
+        return
+    st.caption(
+        f"Based on the last {len(rates)} group classes in this selection. "
+        "Each class has equal weight. Late arrivals count as attended."
+    )
+    metrics([
+        ("Next class estimate", f"{result.estimate:.1%}"),
+        ("Last class", f"{rates[-1]:.1%}"),
+        ("Recent change", f"{result.change * 100:+.1f} pp"),
+        ("Average error", f"{result.error * 100:.1f} pp"),
+    ])
+    st.caption(
+        f"{result.method} · Recent change compares the last three classes with the "
+        "previous three. Average error measures the last four one-step estimates "
+        "in percentage points (pp). Use this estimate for planning only."
+    )
+    with st.expander("How the outlook works"):
+        st.write(
+            "For each of the last four classes, both methods use only earlier classes. "
+            "Ridge regression learns from three-class sequences. The app uses it only "
+            "if its average absolute error beats the three-class average by more than "
+            "one percentage point. The same four checks guide this choice, so future "
+            "error may be higher. Roster changes and holidays can affect the result."
+        )

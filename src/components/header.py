@@ -45,6 +45,13 @@ def portal_guide():
         st.write("Use Subjects → Register from Excel for batch invitations. Mark late arrivals during review.")
     st.write("Open Reports for individual history, a shortage list and PDF, Excel and CSV downloads.")
 
+    st.subheader("Live classroom scan")
+    st.write(
+        "In Teacher → Attendance, close any open check-in and choose Live video. "
+        "With permission from everyone in view, start the camera and begin the scan. "
+        "Two matching frames can suggest Present. Check the full roster before saving. "
+        "Choose Reports and a single subject for a class attendance outlook."
+    )
     st.subheader("Attendance assistant")
     st.write(
         "Open Assistant in either portal to ask about saved attendance, compare weeks "

@@ -56,6 +56,7 @@ def student_checkin(student_id, item):
 
 
 def clear_attendance():
+    st.session_state.pop("live_scan", None)
     st.session_state.attendance_images = []
     st.session_state.voice_attendance_results = None
     st.session_state.pop("review_context", None)

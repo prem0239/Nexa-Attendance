@@ -2,6 +2,7 @@ import streamlit as st
 
 from src.components.assistant import preview
 from src.components.reports import calculator
+from src.components.live_classroom import preview_scan
 from src.ui.base_layout import UI_DIR
 
 
@@ -50,3 +51,5 @@ def home_screen():
                 public_calculator()
             if st.button("Try the assistant", icon=":material/auto_awesome:", type="tertiary"):
                 preview()
+            if st.button("Preview live scan", icon=":material/videocam:", type="tertiary"):
+                preview_scan()
