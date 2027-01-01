@@ -1,0 +1,54 @@
+name: NexaAttend Phase 5 checks
+on:
+  push:
+    branches: [verify/phase-5]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies without optional voice models
+        run: |
+          grep -vE '^(resemblyzer|librosa)$' requirements.txt > "$RUNNER_TEMP/app-tests.txt"
+          python -m pip install --disable-pip-version-check -r "$RUNNER_TEMP/app-tests.txt" playwright
+      - name: Check the assistant and attendance workflows on synthetic records
+        run: |
+          python -m compileall -q app.py src tests phase5_smoke.py
+          python -m unittest discover -s tests
+          node --test tests/verification.test.mjs
+      - name: Exercise the public demo in a local browser without a database
+        if: ${{ !cancelled() }}
+        run: |
+          python -m playwright install chromium --only-shell
+          cat > "$RUNNER_TEMP/preview.py" <<'PY'
+          import os
+          import runpy
+          import sys
+          from types import ModuleType
+
+          sys.path.insert(0, os.getcwd())
+          config = ModuleType("src.database.config")
+          config.supabase = None
+          sys.modules[config.__name__] = config
+          audio = ModuleType("src.pipelines.voice_pipeline")
+          audio.get_voice_embedding = audio.precess_bulk_audio = None
+          sys.modules[audio.__name__] = audio
+          runpy.run_path("app.py", run_name="__main__")
+          PY
+          python -m streamlit run "$RUNNER_TEMP/preview.py" \
+            --server.address 127.0.0.1 --server.port 8501 --server.headless true \
+            --server.fileWatcherType none --browser.gatherUsageStats false \
+            > "$RUNNER_TEMP/preview.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --silent --fail --retry 30 --retry-delay 1 --retry-connrefused \
+            http://127.0.0.1:8501/_stcore/health > /dev/null
+          python phase5_smoke.py --local http://127.0.0.1:8501
