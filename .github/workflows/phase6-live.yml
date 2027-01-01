@@ -23,3 +23,4 @@ jobs:
         run: |
           python phase6_smoke.py
           python phase5_smoke.py
+          python qa_release_portals.py

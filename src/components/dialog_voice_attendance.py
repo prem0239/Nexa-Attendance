@@ -7,18 +7,24 @@ from src.components.dialog_attendance_results import review_editor
 from src.pipelines.voice_pipeline import precess_bulk_audio
 
 
+def _reset_recording():
+    st.session_state.pop("voice_attendance_results", None)
+
+
 @st.dialog("Voice attendance", width="large")
 def voice_attendance_dialog(selected_subject_id):
     st.write(
         "Ask students to say “I’m present” one at a time, with a short pause between voices. Only students with a voice sample can be recognized."
     )
 
-    audio_data = st.audio_input("Record roll call")
+    audio_data = st.audio_input("Record roll call", on_change=_reset_recording)
+    if not audio_data:
+        _reset_recording()
 
     if st.button(
         "Analyze audio", width="stretch", type="primary", disabled=not audio_data
     ):
-        st.session_state.voice_attendance_results = None
+        _reset_recording()
         with st.spinner("Checking voices…"):
             enrolled_res = (
                 supabase.table("subject_students")
@@ -44,9 +50,13 @@ def voice_attendance_dialog(selected_subject_id):
 
                 return
 
-            audio_bytes = audio_data.read()
-
-            detected_scores = precess_bulk_audio(audio_bytes, candidates_dict)
+            detected_scores = precess_bulk_audio(audio_data.getvalue(), candidates_dict)
+            if detected_scores is None:
+                st.error(
+                    "Couldn’t process the roll call. Record it again or use another "
+                    "attendance method. No attendance was saved."
+                )
+                return
             results = []
             for node in enrolled_students:
                 student = node["students"]
