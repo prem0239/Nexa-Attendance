@@ -4,6 +4,7 @@ import sys
 import unittest
 from datetime import date
 from importlib import import_module
+from pathlib import Path
 from unittest.mock import Mock, patch
 
 from streamlit.testing.v1 import AppTest
@@ -35,7 +36,8 @@ class AssistantUITest(unittest.TestCase):
         # Restore parent-package attributes as well as sys.modules. Otherwise
         # later test classes can receive a child module bound to our mock DB.
         for name in ("src", "src.components", "src.database", "src.screens"):
-            cls.enterClassContext(patch.dict(vars(import_module(name))))
+            if name in sys.modules:
+                cls.enterClassContext(patch.dict(vars(sys.modules[name])))
         cls.enterClassContext(
             patch.dict(
                 sys.modules,
@@ -68,7 +70,7 @@ class AssistantUITest(unittest.TestCase):
             self.enterContext(patch.object(import_module(name), "supabase", self.backend))
 
     def portal(self, role, tab="assistant"):
-        app = AppTest.from_file("app.py", default_timeout=20)
+        app = AppTest.from_file(str(Path(__file__).resolve().parents[1] / "app.py"), default_timeout=20)
         app.session_state["login_type"] = role
         app.session_state["user_role"] = role
         app.session_state["is_logged_in"] = True
