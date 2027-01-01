@@ -1,0 +1,87 @@
+name: NexaAttend release verification
+on:
+  push:
+    branches: [verify/phase-6-coverage]
+permissions:
+  contents: read
+jobs:
+  database:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Exercise all classroom migrations and assertions on a disposable local database
+        shell: bash
+        run: |
+          set -euo pipefail
+          bindir=$(ls -d /usr/lib/postgresql/*/bin | sort -V | tail -1)
+          work=$(mktemp -d)
+          "$bindir/initdb" -D "$work/db" --auth-local=trust --auth-host=reject -E UTF8 --locale=C -U postgres > /dev/null
+          "$bindir/pg_ctl" -D "$work/db" -o "-c listen_addresses='' -k $work" -l "$work/postgres.log" -w start
+          trap '"$bindir/pg_ctl" -D "$work/db" -w stop' EXIT
+          python - <<'PY' > "$work/check.sql"
+          from pathlib import Path
+          source = Path("tests/classroom_sessions.sql").read_text()
+          migrations = sorted(Path("supabase/migrations").glob("*.sql"))
+          assert len(migrations) == 5 and source.count("-- APPLY MIGRATION") == 1
+          print("set plpgsql.check_asserts = on;")
+          print(source.replace("-- APPLY MIGRATION", "\n".join(file.read_text() for file in migrations)))
+          PY
+          "$bindir/psql" -X -v ON_ERROR_STOP=1 -U postgres -h "$work" -d postgres -f "$work/check.sql"
+          echo "Checked $(grep -cE '^[[:space:]]*assert ' tests/classroom_sessions.sql) classroom assertions"
+  public-portals:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: |
+          python -m pip install --disable-pip-version-check playwright
+          python -m playwright install chromium --only-shell
+      - name: Verify public calculator, student and teacher forms without signing in or submitting data
+        run: python qa_release_portals.py
+  model-loading:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+      - name: Install CPU dependencies and synthetic speech fixture tool
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends espeak-ng
+          python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
+          python -m pip install --disable-pip-version-check -r requirements.txt
+      - name: Load real detector and voice models on artificial inputs
+        env:
+          OMP_NUM_THREADS: '2'
+          MKL_NUM_THREADS: '2'
+        run: |
+          espeak-ng -s 140 -w "$RUNNER_TEMP/check.wav" "This is a synthetic audio test for a sample classroom. The microphone is off. One two three four five."
+          python - <<'PY'
+          import os
+          from pathlib import Path
+          import numpy as np
+          from src.pipelines.face_pipeline import load_dlib_models, detect_faces
+          from src.pipelines.voice_pipeline import get_voice_embedding, identify_speaker, precess_bulk_audio
+          assert all(m is not None for m in load_dlib_models())
+          assert not detect_faces(np.zeros((512, 512, 3), dtype=np.uint8), classroom=True)
+          print("Dlib models and YuNet loaded. A blank group frame returned no faces.", flush=True)
+          sound = (Path(os.environ['RUNNER_TEMP']) / 'check.wav').read_bytes()
+          embedding = get_voice_embedding(sound)
+          assert embedding is not None and len(embedding) == 256 and np.all(np.isfinite(embedding))
+          assert identify_speaker(embedding, {}) == (None, 0.0)
+          assert identify_speaker(embedding, {7: embedding})[0] == 7
+          assert 7 in precess_bulk_audio(sound, {7: embedding})
+          print("Audio embedding, matching, empty roster and bulk processing passed with synthetic speech")
+          PY
