@@ -58,9 +58,11 @@ jobs:
           python-version: "3.14"
       - name: Install CPU dependencies and synthetic speech fixture tool
         run: |
-          sudo apt-get install -y --no-install-recommends espeak-ng || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends espeak-ng)
-          python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
+          sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends espeak-ng &
+          speech_setup=$!
+          python -m pip install --disable-pip-version-check "torch==2.15.*" --index-url https://download.pytorch.org/whl/cpu
           python -m pip install --disable-pip-version-check -r requirements.txt
+          wait "$speech_setup"
       - name: Load real detector and voice models on artificial inputs
         env:
           OMP_NUM_THREADS: '2'
