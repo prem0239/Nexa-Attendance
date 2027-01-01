@@ -2,4 +2,4 @@
 
 # Enable only with the attendance_reports migration installed. The reporting
 # dashboards, exports and calculator can run on either schema.
-EXTENDED = False
+EXTENDED = True
