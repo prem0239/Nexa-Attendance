@@ -370,6 +370,12 @@ def finish_registration(name, samples, generation):
             st.warning(str(exc))
             return
         voice = get_voice_embedding(audio.getvalue()) if audio else None
+        if audio and voice is None:
+            st.warning(
+                "Couldn’t process your voice sample. Record it again or remove it "
+                "to continue without voice attendance. Your five photos are still accepted."
+            )
+            return
         try:
             created = create_student(
                 name, face_embedding=profile.tolist(), voice_embedding=voice
