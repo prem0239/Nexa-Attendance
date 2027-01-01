@@ -58,8 +58,7 @@ jobs:
           python-version: "3.14"
       - name: Install CPU dependencies and synthetic speech fixture tool
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends espeak-ng
+          sudo apt-get install -y --no-install-recommends espeak-ng || (sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends espeak-ng)
           python -m pip install --disable-pip-version-check torch --index-url https://download.pytorch.org/whl/cpu
           python -m pip install --disable-pip-version-check -r requirements.txt
       - name: Load real detector and voice models on artificial inputs
@@ -78,7 +77,21 @@ jobs:
           assert not detect_faces(np.zeros((512, 512, 3), dtype=np.uint8), classroom=True)
           print("Dlib models and YuNet loaded. A blank group frame returned no faces.", flush=True)
           sound = (Path(os.environ['RUNNER_TEMP']) / 'check.wav').read_bytes()
-          embedding = get_voice_embedding(sound)
+          import traceback
+          from unittest.mock import patch
+          import resemblyzer
+          from src.pipelines import voice_pipeline
+          def show_failure(*args, **kwargs):
+              traceback.print_exc()
+              print("Synthetic speech exception", *args, flush=True)
+          with patch.object(voice_pipeline.st, "error", show_failure):
+              embedding = get_voice_embedding(sound)
+          if embedding is None:
+              print("Checking model construction apart from Streamlit and audio decoding", flush=True)
+              encoder = resemblyzer.VoiceEncoder()
+              print("Loaded the speech model apart from Streamlit", flush=True)
+          else:
+              print(f"Embedding length {len(embedding)}, finite: {np.all(np.isfinite(embedding))}", flush=True)
           assert embedding is not None and len(embedding) == 256 and np.all(np.isfinite(embedding))
           assert identify_speaker(embedding, {}) == (None, 0.0)
           assert identify_speaker(embedding, {7: embedding})[0] == 7
