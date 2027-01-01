@@ -149,7 +149,10 @@ def _summary(stats, history):
     if not stats["detections"]:
         st.info("No faces found. Check the lighting or move closer.")
     elif stats["single"]:
-        st.caption("Hold still for another view of students seen only once.")
+        st.caption(
+            "Verify students seen only once when reviewing the roll."
+            if n == MAX_FRAMES else "Hold still for another view of students seen only once."
+        )
     st.caption(
         f"{stats['detections']} face detections · {stats['unclear']} unclear or ambiguous · "
         f"{stats['unknown']} unknown. Detections include repeats across frames."

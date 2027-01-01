@@ -45,7 +45,7 @@ _WORDS = set("""
     can may how many do will is a an and or by at to for who which are in
     below less than under with show me where am get up help catch getting
     better overview summary report reports shortage shortages plan trend
-    daily weekly monthly review patterns draft reminder reminders must still skipped
+    daily weekly monthly review patterns draft reminder reminders must still skipped student total
 """.split())
 _FORECAST = re.compile(
     r"\b(attend|miss|skip)\s+(?:the\s+)?(?:next\s+)?(\d{1,4}|a|one|class|lecture|session)\b"
@@ -108,6 +108,9 @@ def _request(question, teacher, target):
         return _HELP
     text = " ".join(question.lower().split()).strip(" ?!.").replace("?", " ")
     text = re.sub(r"\b(what|how|who)['’]s\b", r"\1 is", text)
+    # Normalize explicit grouping requests before checking the vocabulary.
+    for unit, scale in (("day", "daily"), ("week", "weekly"), ("month", "monthly")):
+        text = re.sub(rf"\b(?:per|by) {unit}\b", scale, text)
     words = set(re.findall("[a-z]+", text))
     drafting = bool(words & {"draft", "compose", "prepare", "write"}) and bool(
         words & {"reminder", "reminders", "message", "note", "notes", "students"}
@@ -142,6 +145,8 @@ def _request(question, teacher, target):
     review = bool(words & {"review", "patterns", "anomalies", "irregularities"})
     trend = bool(words & {"trend", "daily", "weekly", "monthly"})
     history = bool(words & {"missed", "skipped", "attended", "did"})
+    if len(words & {"daily", "weekly", "monthly"}) > 1:
+        return _ONE_TASK
     if drafts and words & {"everyone", "all", "above"}:
         return _ONE_TASK
     if sum((drafts, review, trend, bool(scenario))) > 1 or (

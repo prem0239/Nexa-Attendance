@@ -444,6 +444,33 @@ def render_outlook(rates):
         ("Recent change", f"{result.change * 100:+.1f} pp"),
         ("Average error", f"{result.error * 100:.1f} pp"),
     ])
+    points = [
+        {"Class": i + 1, "Attendance": value, "Type": "Saved"}
+        for i, value in enumerate(rates)
+    ]
+    points.append({"Class": len(rates) + 1, "Attendance": result.estimate, "Type": "Estimate"})
+    st.vega_lite_chart(
+        pd.DataFrame(points),
+        {
+            "mark": {"type": "bar", "cornerRadiusTopLeft": 3, "cornerRadiusTopRight": 3},
+            "encoding": {
+                "x": {"field": "Class", "type": "ordinal", "sort": None,
+                      "axis": {"title": "Classes in chronological order", "labelAngle": 0,
+                               "labelOverlap": True}},
+                "y": {"field": "Attendance", "type": "quantitative",
+                      "scale": {"domain": [0, 1]},
+                      "axis": {"format": ".0%", "title": None, "tickCount": 5}},
+                "color": {"field": "Type", "type": "nominal",
+                          "scale": {"domain": ["Saved", "Estimate"], "range": ["#00786e", "#ba651b"]},
+                          "legend": {"orient": "top", "title": None}},
+                "tooltip": [{"field": "Type", "type": "nominal"},
+                            {"field": "Class", "type": "ordinal"},
+                            {"field": "Attendance", "type": "quantitative", "format": ".1%"}],
+            },
+        },
+        height=190, width="stretch", theme=None,
+        alt=f"Class attendance by meeting. Final bar is an estimate of {result.estimate:.1%}.",
+    )
     st.caption(
         f"{result.method} · Recent change compares the last three classes with the "
         "previous three. Average error measures the last four one-step estimates "

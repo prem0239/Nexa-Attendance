@@ -176,3 +176,10 @@ class AgentTest(unittest.TestCase):
             for draft in answer.drafts:
                 self.assertIn("CS · Lab", draft)
                 self.assertNotIn("#", draft)
+
+    def test_grouping_and_singular_queries(self):
+        self.assertEqual(self.ask("Show my total attendance per month").title, "Monthly trend")
+        self.assertEqual(self.ask("Attendance by week").title, "Weekly trend")
+        self.assertFalse(self.ask("Weekly or monthly attendance?").rows)
+        answer = self.ask("Which student is below 80%?", teacher=True)
+        self.assertEqual(answer.rows[0]["Student"], "Asha (#5)")
