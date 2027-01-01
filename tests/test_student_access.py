@@ -156,6 +156,30 @@ class StudentAccessTest(unittest.TestCase):
         self.assertEqual(self.app.session_state["user_role"], "student")
         self.assertTrue(self.app.session_state["is_logged_in"])
 
+    def test_voice_error_keeps_photos_until_student_removes_recording(self):
+        from src.screens import student_screen
+
+        self.choose("Sign up")
+        for frame in (
+            sample(1), sample(1.05, turn=0.2), sample(0.95, turn=-0.2),
+            sample(1.1, nod=0.4), sample(0.9, nod=0.6),
+        ):
+            self.submit(frame)
+        with patch.object(student_screen, "get_voice_embedding", return_value=None) as embed:
+            self.app.audio_input[0].set_value(("try.wav", b"RIFF", "audio/wav"))
+            self.app.form_submit_button[0].click().run()
+            self.assertFalse(self.app.exception)
+            embed.assert_called_once_with(b"RIFF")
+            self.create.assert_not_called()
+            self.assertIn("remove it", self.app.warning[0].value)
+            self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 5)
+            self.app.audio_input[0].set_value(None)
+            self.app.form_submit_button[0].click().run()
+            self.assertFalse(self.app.exception)
+            self.create.assert_called_once()
+            self.assertIsNone(self.create.call_args.kwargs["voice_embedding"])
+            self.assertEqual(self.scan.call_count, 5)
+
     def test_rejects_ambiguous_login_and_signup(self):
         self.roster.append({**self.new, "face_embedding": sample(0.3).vector})
         for mode in ("Sign in", "Sign up"):

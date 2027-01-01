@@ -154,6 +154,34 @@ class ClassroomTest(unittest.TestCase):
             ],
         )
 
+    def test_voice_retry_clears_previous_roll_and_blocks_failed_analysis(self):
+        from importlib import import_module
+
+        voice = import_module("src.components.dialog_voice_attendance")
+        db = Mock()
+        query = db.table.return_value.select.return_value.eq.return_value
+        query.execute.return_value.data = [
+            {"students": {"student_id": 4, "name": "A", "voice_embedding": [1]}},
+            {"students": {"student_id": 5, "name": "B", "voice_embedding": None}},
+        ]
+        analyze = Mock(side_effect=[{4: 0.95}, None])
+        with patch.multiple(voice, supabase=db, precess_bulk_audio=analyze):
+            app = AppTest.from_string(
+                "from src.components.dialog_voice_attendance import voice_attendance_dialog\n"
+                "voice_attendance_dialog(22)"
+            ).run()
+            app.audio_input[0].set_value(("first.wav", b"first", "audio/wav")).run()
+            self.click(app, "Analyze audio")
+            self.assertEqual(list(app.dataframe[0].value.Status), ["Present", "Review"])
+            self.assertTrue(self.button(app, "Save attendance").disabled)
+            app.audio_input[0].set_value(("next.wav", b"second", "audio/wav")).run()
+            self.assertFalse(app.dataframe)
+            self.button(app, "Analyze audio").click().run()
+            self.assertFalse(app.exception)
+            self.assertIn("No attendance was saved", app.error[0].value)
+            self.assertNotIn("Save attendance", [b.label for b in app.button])
+            self.assertFalse(any(name == "save" for name, _ in self.calls))
+
     def test_two_portals_start_checkin_close_and_review(self):
         student = self.dashboard("student")
         self.assertNotIn("Mark present", [b.label for b in student.button])
