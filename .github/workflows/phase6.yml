@@ -1,0 +1,44 @@
+name: NexaAttend Phase 6 checks
+on:
+  push:
+    branches: [verify/phase-6]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install dependencies without optional voice models
+        run: |
+          grep -vE '^(resemblyzer|librosa)$' requirements.txt > "$RUNNER_TEMP/app-tests.txt"
+          python -m pip install --disable-pip-version-check -r "$RUNNER_TEMP/app-tests.txt" playwright
+      - name: Check the assistant and attendance workflows on synthetic records
+        run: |
+          python -m compileall -q app.py src tests phase5_smoke.py phase6_preview.py phase6_smoke.py
+          python -m unittest discover -s tests
+          node --test tests/*.test.mjs
+      - name: Check the camera and classroom review with simulated media
+        if: ${{ !cancelled() }}
+        run: |
+          python -m playwright install chromium --only-shell
+          python -m streamlit run phase6_preview.py --server.address 127.0.0.1 --server.port 8502 --server.headless true --server.fileWatcherType none --browser.gatherUsageStats false > "$RUNNER_TEMP/camera.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --silent --fail --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8502/_stcore/health > /dev/null
+          python phase6_smoke.py --local http://127.0.0.1:8502 || { tail -60 "$RUNNER_TEMP/camera.log" ; exit 1 ; }
+      - name: Exercise both public demos and CSV downloads with fictional data
+        if: ${{ !cancelled() }}
+        run: |
+          NEXA_PUBLIC_PREVIEW=1 python -m streamlit run phase6_preview.py --server.address 127.0.0.1 --server.port 8501 --server.headless true --server.fileWatcherType none --browser.gatherUsageStats false > "$RUNNER_TEMP/public.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          curl --silent --fail --retry 30 --retry-delay 1 --retry-connrefused http://127.0.0.1:8501/_stcore/health > /dev/null
+          python phase6_smoke.py --public --local http://127.0.0.1:8501
+          python phase5_smoke.py --local http://127.0.0.1:8501
