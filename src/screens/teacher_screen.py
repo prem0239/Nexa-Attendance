@@ -4,7 +4,7 @@ import streamlit as st
 
 from src import report_options
 from src.analytics import saved_entries
-from src.components import reports
+from src.components import assistant, reports
 from src.components.classroom import clear_attendance, local_time, teacher_session
 from src.components.dialog_add_photo import add_photos_dialog
 from src.components.dialog_attendance_results import (
@@ -56,6 +56,7 @@ def teacher_dashboard():
             "manage_subjects": ("Subjects", "menu_book"),
             "attendance_records": ("Records", "history"),
             "reports": ("Reports", "monitoring"),
+            "assistant": ("Assistant", "auto_awesome"),
         },
     )
     {
@@ -63,10 +64,11 @@ def teacher_dashboard():
         "manage_subjects": teacher_tab_manage_subjects,
         "attendance_records": teacher_tab_attendance_records,
         "reports": teacher_reports,
+        "assistant": lambda: teacher_reports(use_assistant=True),
     }[active]()
 
 
-def teacher_reports():
+def teacher_reports(*, use_assistant=False):
     teacher = st.session_state.teacher_data
     teacher_id = teacher["teacher_id"]
     try:
@@ -78,6 +80,9 @@ def teacher_reports():
         return
     if len(rows) != len(entries):
         st.warning("Some older entries have no date or status and are excluded.")
+    if use_assistant:
+        assistant.dashboard(entries, teacher=True, account_id=teacher_id)
+        return
     reports.dashboard(entries, teacher=True, owner=f"Teacher · {teacher['name']}")
 
 

@@ -1,5 +1,6 @@
 import streamlit as st
 
+from src.components.assistant import preview
 from src.components.reports import calculator
 from src.ui.base_layout import UI_DIR
 
@@ -42,8 +43,10 @@ def home_screen():
                 "teacher",
                 "Open a session, review class photos or voice roll calls, and correct records.",
             )
-        with st.container(key="welcome-calc", horizontal_alignment="center"):
+        with st.container(key="welcome-calc", horizontal=True, horizontal_alignment="center"):
             if st.button(
                 "Attendance calculator", icon=":material/calculate:", type="tertiary"
             ):
                 public_calculator()
+            if st.button("Try the assistant", icon=":material/auto_awesome:", type="tertiary"):
+                preview()

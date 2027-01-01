@@ -433,3 +433,59 @@ body:has(.st-key-teacher-dashboard) [role="dialog"] { --action: var(--teal); }
   :is(.st-key-student-nav,.st-key-teacher-nav) .stHorizontalBlock { grid-template-columns:repeat(2,minmax(0,1fr)); }
   :is(.st-key-student-nav,.st-key-teacher-nav) button p { font-size:.9rem; }
 }
+
+/* Attendance assistant */
+.st-key-welcome .st-key-welcome-calc {
+  flex-flow: row wrap;
+  align-items: center;
+  gap: .45rem 1.1rem;
+}
+.st-key-welcome-calc .stButton button[kind="tertiary"]:enabled {
+  margin: 0;
+  padding: .35rem .45rem;
+  min-height: 2.4rem;
+}
+.st-key-welcome-calc .stButton button[kind="tertiary"] p { font-size: .94rem; }
+.st-key-welcome-calc .stButton:last-child button[kind="tertiary"]:hover { color: var(--blue); }
+.st-key-assistant-prompts, .st-key-assistant-result {
+  padding: 1.25rem;
+  border-radius: 1rem;
+  background-color: white;
+  box-shadow: var(--shadow);
+  border: 1px solid var(--line);
+}
+.st-key-assistant-prompts button[kind="secondary"] {
+  background: #f2f6fc;
+  color: #294969;
+  border: 1px solid #dce7f5;
+  min-height: 2.35rem;
+  padding: .45rem .7rem;
+  border-radius: 1.1rem;
+}
+.st-key-assistant-prompts button[kind="secondary"] p { font-size: .84rem; }
+.st-key-assistant-result .asked {
+  padding: .65rem 1rem;
+  width: fit-content;
+  margin-left: auto;
+  color: var(--ink);
+  background-color: #e9f1ff;
+  border-radius: 1rem 1rem .25rem 1rem;
+  font-size: .95rem;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.st-key-assistant-result .stHtml p { margin-top: 0; color: #304562; }
+@media (min-width: 561px) and (max-width: 760px) {
+  :is(.st-key-student-nav,.st-key-teacher-nav) .stHorizontalBlock:has(> .stColumn:nth-child(5)) {
+    grid-template-columns: repeat(5,minmax(0,1fr));
+  }
+}
+@media (max-width: 560px) {
+  :is(.st-key-student-nav,.st-key-teacher-nav) .stHorizontalBlock:has(> .stColumn:nth-child(5)) {
+    grid-template-columns: repeat(2,minmax(0,1fr));
+  }
+  :is(.st-key-student-nav,.st-key-teacher-nav) .stColumn:nth-child(5):last-child { grid-column: 1/-1; }
+  .st-key-assistant-prompts, .st-key-assistant-result { padding: .8rem; }
+  .st-key-welcome .st-key-welcome-calc { gap: .25rem; }
+  .st-key-welcome-calc .stButton button[kind="tertiary"] p { font-size: .84rem; }
+}

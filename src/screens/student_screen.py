@@ -5,7 +5,7 @@ from PIL import Image
 
 from src import report_options
 from src.analytics import saved_entries
-from src.components import reports
+from src.components import assistant, reports
 from src.components.classroom import student_checkin
 from src.components.dialog_enroll import enroll_dialog
 from src.components.registration import student_profile
@@ -84,13 +84,14 @@ def student_dashboard():
     }
     if report_options.EXTENDED:
         sections["profile"] = ("Profile", "person")
+    sections["assistant"] = ("Assistant", "auto_awesome")
     if st.session_state.get("current_student_tab") not in sections:
         st.session_state.current_student_tab = "subjects"
     tab = dashboard_nav("student", sections)
     if tab == "profile":
         student_profile(student)
         return
-    if tab in ("calculator", "reports"):
+    if tab in ("calculator", "reports", "assistant"):
         try:
             logs = get_student_attendance(student_id)
             entries = saved_entries(logs, student=student)
@@ -100,7 +101,9 @@ def student_dashboard():
             return
         if len(entries) != len(logs):
             st.warning("Some older entries have no date or status and are excluded.")
-        if tab == "calculator":
+        if tab == "assistant":
+            assistant.dashboard(entries, teacher=False, account_id=student_id)
+        elif tab == "calculator":
             reports.student_calculator(entries)
         else:
             reports.dashboard(

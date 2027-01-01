@@ -45,6 +45,14 @@ def portal_guide():
         st.write("Use Subjects → Register from Excel for batch invitations. Mark late arrivals during review.")
     st.write("Open Reports for individual history, a shortage list and PDF, Excel and CSV downloads.")
 
+    st.subheader("Attendance assistant")
+    st.write(
+        "Open Assistant in either portal to ask about saved attendance, compare weeks "
+        "or plan for a target. Teachers can review patterns and prepare individual "
+        "reminders. Nothing is sent automatically. Choose Try the assistant on the "
+        "welcome page to practise with a fictional class."
+    )
+
     if st.button("Check connection", icon=":material/wifi:"):
         try:
             available = classroom_available()
@@ -89,6 +97,9 @@ def header(role):
             ):
                 st.session_state.is_logged_in = False
                 del st.session_state[f"{role}_data"]
+                for key in list(st.session_state):
+                    if key.startswith("assistant-"):
+                        st.session_state.pop(key, None)
                 for key in (
                     "face_steps",
                     "class_check",
