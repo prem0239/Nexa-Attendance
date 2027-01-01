@@ -7,7 +7,7 @@ from html import escape
 import streamlit as st
 
 from src.analytics import IST, Entry, totals
-from src.attendance_agent import run_agent
+from src.attendance_agent import run_agent, subject_label
 from src.components.reports import metrics
 from src.report_files import csv_bytes
 from src.ui.base_layout import empty_state
@@ -53,7 +53,7 @@ def dashboard(entries, *, teacher, account_id):
     )
     role = "teacher" if teacher else "student"
     key = f"assistant-{role}-{account_id}"
-    subjects = {e.subject_id: e.subject for e in entries}
+    subjects = {e.subject_id: subject_label(e) for e in entries}
     options = {None: "All subjects", **dict(sorted(subjects.items(), key=lambda s: s[1]))}
     course, dates, goal = st.columns([2.2, 2.5, 1])
     sid = course.selectbox("Subject", list(options), format_func=options.get, key=f"{key}-subject")
@@ -73,6 +73,7 @@ def dashboard(entries, *, teacher, account_id):
     if not selected:
         st.info("No saved classes match these filters.")
         return
+    individual = None
     if teacher:
         people = {e.student_id: e.student_label for e in selected}
         choices = {None: "All students", **dict(sorted(people.items(), key=lambda p: p[1]))}
@@ -81,6 +82,13 @@ def dashboard(entries, *, teacher, account_id):
         )
         if individual is not None:
             selected = [e for e in selected if e.student_id == individual]
+    # Do not carry typed target overrides or draft requests into another
+    # scope. A tab switch also drops the previous widget selection.
+    scope = (sid, tuple(period), individual, target)
+    if st.session_state.get(f"{key}-scope") != scope:
+        st.session_state.pop(f"{key}-last", None)
+        st.session_state.pop(f"{key}-draft", None)
+        st.session_state[f"{key}-scope"] = scope
     _workspace(selected, teacher, key, target)
     st.button("Refresh attendance", icon=":material/refresh:")
 
@@ -134,13 +142,24 @@ def _workspace(entries, teacher, key, target):
                 args=(key, result.follow_up),
             )
         if teacher and result.drafts:
-            labels = [f"{r['Student']} · {r['Subject']}" for r in result.rows]
-            index = st.selectbox(
-                "Preview draft", range(len(labels)), format_func=labels.__getitem__,
-                key=f"{key}-draft",
+            # Streamlit persists keyed selections. Never bind a private draft
+            # to a row offset that may now belong to a different student.
+            drafts = {
+                f"{r['Student']} · {r['Subject']}": draft
+                for r, draft in zip(result.rows, result.drafts, strict=True)
+            }
+            field = f"{key}-draft"
+            missing = field in st.session_state and st.session_state[field] not in drafts
+            if missing:
+                st.session_state[field] = None
+            recipient = st.selectbox(
+                "Preview draft", list(drafts),
+                index=0 if len(drafts) == 1 and not missing else None,
+                placeholder="Choose a recipient", key=field,
             )
-            st.code(result.drafts[index], language=None, wrap_lines=True)
-            st.caption("Check the figures and recipient before sharing a draft privately.")
+            if recipient in drafts:
+                st.code(drafts[recipient], language=None, wrap_lines=True)
+                st.caption("Check the figures and recipient before sharing a draft privately.")
         if result.rows:
             st.dataframe(result.rows, hide_index=True, width="stretch")
             if "Needed" in result.rows[0]:

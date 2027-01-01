@@ -19,7 +19,7 @@ def main():
 
     st.session_state.setdefault("login_type", None)
     join_code = st.query_params.get("join_code")
-    if join_code:
+    if join_code and st.session_state.get("user_role") != "teacher":
         st.session_state.login_type = "student"
 
     role = st.session_state.login_type

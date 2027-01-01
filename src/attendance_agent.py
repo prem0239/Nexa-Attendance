@@ -45,12 +45,12 @@ _WORDS = set("""
     can may how many do will is a an and or by at to for who which are in
     below less than under with show me where am get up help catch getting
     better overview summary report reports shortage shortages plan trend
-    daily weekly monthly review patterns draft reminder reminders
+    daily weekly monthly review patterns draft reminder reminders must still skipped
 """.split())
 _FORECAST = re.compile(
     r"\b(attend|miss|skip)\s+(?:the\s+)?(?:next\s+)?(\d{1,4}|a|one|class|lecture|session)\b"
 )
-_TARGET = re.compile(r"\b(\d{1,3})\s*(?:%|percent\b)")
+_TARGET = re.compile(r"\b(\d{1,3})\s*(?:%(?!\w)|percent\b)")
 _HELP = Answer(
     "Try another question",
     "Use the filters to select a subject or student. Leave names, codes and dates "
@@ -61,12 +61,53 @@ _NUMBERS = Answer(
     "Use a single whole target from 1% to 100%. For a scenario, try "
     "“What if I attend 3 classes and miss 1?”",
 )
+_ONE_TASK = Answer(
+    "Choose one action",
+    "Ask for a trend, a review of repeated patterns or drafts for students below target "
+    "separately. Drafts are only available for students below the target.",
+)
+
+
+def _quantities(text, words, target):
+    """Extract one target and a single, unambiguous class-count scenario."""
+    goals = list(_TARGET.finditer(text))
+    if len(goals) > 1:
+        return _NUMBERS
+    if goals:
+        before = text[:goals[0].start()]
+        if re.search(r"\b(?:miss|skip|attend|attended|missed|skipped)\s*$", before):
+            # “Can I miss 20%?” is not a request for a 20% attendance goal.
+            return _NUMBERS
+        target = int(goals[0][1])
+        if not 1 <= target <= 100:
+            return _NUMBERS
+    query = _TARGET.sub(" ", text)
+    scenario = {}
+    for action, number in _FORECAST.findall(query):
+        key = "attend" if action == "attend" else "miss"
+        amount = int(number) if number.isdigit() else 1
+        if key in scenario or not 1 <= amount <= 1000:
+            return _NUMBERS
+        scenario[key] = amount
+    # Never use unmatched numbers as IDs, dates or assumed class counts.
+    remainder = _FORECAST.sub("", query)
+    if re.search(r"[0-9%]|\bpercent\b", remainder):
+        return _NUMBERS
+    if "if" in words and not scenario:
+        return _NUMBERS
+    if scenario and (
+        words & {"or", "days", "day", "weeks", "week", "monthly", "daily", "weekly"}
+        or re.search(r"\band\s+(?:attend|miss|skip)\b", remainder)
+    ):
+        return _NUMBERS
+    return target, scenario
 
 
 def _request(question, teacher, target):
     if not isinstance(question, str) or len(question) > 240:
         return _HELP
     text = " ".join(question.lower().split()).strip(" ?!.").replace("?", " ")
+    text = re.sub(r"\b(what|how|who)['’]s\b", r"\1 is", text)
     words = set(re.findall("[a-z]+", text))
     drafting = bool(words & {"draft", "compose", "prepare", "write"}) and bool(
         words & {"reminder", "reminders", "message", "note", "notes", "students"}
@@ -83,48 +124,50 @@ def _request(question, teacher, target):
             "I can analyse saved records and prepare drafts for teachers. "
             "I cannot change attendance or send messages.",
         )
-    if not text or not re.fullmatch("[a-z0-9 %’']+", text):
+    if not text or not re.fullmatch("[a-z0-9 %]+", text):
         return _HELP
     if words - _WORDS - VOCABULARY:
         return _HELP
-    # Never interpret free-form numbers as student IDs or subject codes.
-    goals = _TARGET.findall(text)
-    if len(goals) > 1:
-        return _NUMBERS
-    if goals:
-        target = int(goals[0])
-    if not 1 <= target <= 100:
-        return _NUMBERS
-    query = _TARGET.sub(" ", text)
-    scenario = {}
-    for action, number in _FORECAST.findall(query):
-        key = "attend" if action == "attend" else "miss"
-        amount = int(number) if number.isdigit() else 1
-        if key in scenario or not 1 <= amount <= 1000:
-            return _NUMBERS
-        scenario[key] = amount
-    if re.search(r"[0-9%]", _FORECAST.sub("", query)):
-        return _NUMBERS
-    if "if" in words and not scenario:
-        return _NUMBERS
+    if re.search(r"\b(when|what time|(?:next|current) (?:day|week)|(?:for|in) [a-z]$)\b", text):
+        return _HELP
+    quantities = _quantities(text, words, target)
+    if isinstance(quantities, Answer):
+        return quantities
+    target, scenario = quantities
 
     intent = _ACTIONS.get(text)
     if not intent:
         intent = infer_intent(text)
-    if scenario and (drafting or words & {"review", "reminders", "reminder"}):
+    drafts = drafting or intent == "reminders" or bool(words & {"reminders", "reminder", "draft", "drafts"})
+    review = bool(words & {"review", "patterns", "anomalies", "irregularities"})
+    trend = bool(words & {"trend", "daily", "weekly", "monthly"})
+    history = bool(words & {"missed", "skipped", "attended", "did"})
+    if drafts and words & {"everyone", "all", "above"}:
+        return _ONE_TASK
+    if sum((drafts, review, trend, bool(scenario))) > 1 or (
+        (trend or review) and words & {"below", "under", "shortage"}
+    ):
+        return _ONE_TASK
+    if "above" in words and words & {"who", "students", "list", "show", "which"}:
         return _HELP
-    if scenario:
+    if history and scenario:
+        # A question about saved attendance must never add future classes.
+        if "if" in words:
+            return _NUMBERS
+        intent, scenario = "overview", {}
+    elif scenario:
         intent = "plan"
-    elif drafting or words & {"reminders", "reminder", "draft"}:
+    elif drafts:
         intent = "reminders"
     elif words & {"below", "shortage", "shortages", "under"}:
         intent = "shortage"
-    elif words & {"trend", "daily", "weekly", "monthly"}:
+    elif trend:
         intent = "trend"
-    elif "missed" in words or ("miss" in words and "did" in words):
+    elif history and words & {"missed", "skipped", "miss", "skip", "attend", "attended"}:
         intent = "overview"
     elif words & {"miss", "skip", "reach", "recover"} or (
-        "classes" in words and (goals or words & {"need", "needed"})
+        ("classes" in words or "how many" in text)
+        and (_TARGET.search(text) or words & {"need", "needed", "must"})
     ):
         intent = "plan"
     if intent not in _ACTIONS.values():
@@ -156,6 +199,13 @@ def _subject_name(entry):
     return entry.subject.rsplit(" · ", 1)[0]
 
 
+def subject_label(entry):
+    """Disambiguate saved subjects without exposing their invitation codes."""
+    if " · " not in entry.subject:
+        return entry.subject
+    return f"{_subject_name(entry)} (#{entry.subject_id})"
+
+
 def _review(groups, steps):
     findings = []
     for group in groups.values():
@@ -168,7 +218,7 @@ def _review(groups, steps):
         else:
             continue
         findings.append({
-            "Student": last.student_label, "Subject": _subject_name(last),
+            "Student": last.student_label, "Subject": subject_label(last),
             "Latest date": last.day.isoformat(), "Observation": reason,
         })
     steps.append("Checked recent absences and late arrivals per student and subject")
@@ -268,7 +318,7 @@ def run_agent(entries, *, teacher: bool, question: str, target: int = 75) -> Ans
             continue
 
         result = plan(attended, classes, target)
-        row = {"Subject": _subject_name(first)}
+        row = {"Subject": subject_label(first)}
         if teacher:
             row["Student"] = first.student_label
         if forecast:

@@ -1,6 +1,7 @@
 """Pure planner tests with fictional records. No database or network required."""
 
 import unittest
+from dataclasses import replace
 from datetime import datetime, timedelta
 
 from src.analytics import IST, Entry
@@ -133,3 +134,45 @@ class AgentTest(unittest.TestCase):
         ):
             self.assertFalse(self.ask(question).rows, question)
         self.assertEqual(self.ask("Attendance overview", []).title, "No attendance data")
+
+    def test_history_does_not_project_past_classes(self):
+        for question in ("Did I attend 2 classes?", "Did I miss a class?",
+                         "How many did I attend?", "How many classes did I skip?"):
+            result = self.ask(question)
+            self.assertEqual(result.title, "Attendance overview", question)
+            self.assertEqual(result.rows[0]["Classes"], 10)
+            self.assertNotIn("Now", result.rows[0])
+
+    def test_ambiguous_actions_require_clarification_before_drafting(self):
+        for question in (
+            "Review reminders", "Draft reminders and review patterns",
+            "Draft reminders for everyone", "Write a reminder for those above target",
+            "Review students below 75%", "Who is above 75%?",
+            "What time does my class start?", "What is A's rate?", "Attendance for A",
+        ):
+            answer = self.ask(question, teacher=True)
+            self.assertFalse(answer.rows or answer.drafts or answer.follow_up, question)
+
+    def test_count_and_target_are_not_interchangeable(self):
+        self.assertEqual(self.ask("How many do I need for 80 percent?").rows[0]["Needed"], "5")
+        for question in (
+            "What if I attend 2 or miss 1?", "What if I miss 1 and attend?",
+            "Can I miss 20 percent of classes?", "What if I miss 2% and attend 1?",
+            "What if I skip 2 days?", "What if I miss 3 weeks?",
+            "Who is below 75%percent?", "What if I miss 2 or more?",
+        ):
+            result = self.ask(question)
+            self.assertFalse(result.rows, question)
+
+    def test_subjects_with_the_same_name_use_public_ids_only_in_rows(self):
+        entries = [
+            replace(e, subject="CS · Lab · PRIVATE")
+            for e in records("AAA") + records("AAA", subject=2)
+        ]
+        for question in ("Review patterns", "Draft reminders", "Attendance overview"):
+            answer = self.ask(question, entries, teacher=True)
+            self.assertEqual([r["Subject"] for r in answer.rows], ["CS · Lab (#1)", "CS · Lab (#2)"])
+            self.assertNotIn("PRIVATE", repr(answer))
+            for draft in answer.drafts:
+                self.assertIn("CS · Lab", draft)
+                self.assertNotIn("#", draft)

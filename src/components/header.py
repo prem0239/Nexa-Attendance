@@ -95,25 +95,10 @@ def header(role):
             if st.button(
                 "Sign out", icon=":material/logout:", shortcut="control+backspace"
             ):
+                # Drop both roles, all scoped filters and any pending media.
+                st.session_state.clear()
+                st.session_state.login_type = role
                 st.session_state.is_logged_in = False
-                del st.session_state[f"{role}_data"]
-                for key in list(st.session_state):
-                    if key.startswith("assistant-"):
-                        st.session_state.pop(key, None)
-                for key in (
-                    "face_steps",
-                    "class_check",
-                    "check_notice",
-                    "display_qr",
-                    "attendance_images",
-                    "photo_subject",
-                    "review_context",
-                    "photo_widget_gen",
-                    "current_teacher_tab",
-                    "current_student_tab",
-                    "voice_attendance_results",
-                ):
-                    st.session_state.pop(key, None)
                 st.rerun()
         elif st.button(
             "Back", icon=":material/arrow_back:", shortcut="control+backspace"

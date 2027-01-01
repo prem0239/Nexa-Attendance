@@ -5,8 +5,8 @@ On the welcome page, choose **Try the assistant** for a fictional Database Syste
 ## Use your saved attendance
 
 1. Sign in and open **Assistant** in your student or teacher dashboard. Save at least one attendance decision first.
-2. Choose a subject, date range in India and a target. Teachers can select a student. Leave the filters open for a summary across subjects. Use the selectors for names, dates and subjects.
-3. Read the overview or choose a suggested next step. Ask one short question in English. A percentage in a question overrides the default for that answer. Choose **Refresh attendance** to include corrections. You can export the answer table as CSV. Keep downloaded records private.
+2. Choose a subject, date range in India and a target. Teachers can select a student. Leave the filters open for a summary across subjects. Use the selectors for names, dates and subjects. Subject numbers distinguish courses with the same name without displaying an invitation code.
+3. Read the overview or choose a suggested next step. Ask one short question in English. A percentage in a question overrides the default for that answer. Changing a filter or leaving the tab resets the question. Choose **Refresh attendance** to include corrections. You can export the answer table as CSV. Keep downloaded records private.
 
 | Example | Result |
 | --- | --- |
@@ -26,7 +26,7 @@ The target is a planning preference. A late arrival counts as attended. A pendin
 - Quick actions map directly to tools. A small server-side nearest-neighbour classifier matches English phrases using TF-IDF word and word-pair features. Fixed rules validate operations, role, percentages and counts. Ambiguous or unsupported wording can produce a clarification or an incorrect tool choice. Choose a button to specify the task directly. Use digits for scenarios, with up to 1,000 attended and 1,000 missed classes.
 - The overview checks the selected student and subject pairs, calculates recovery or remaining allowance, and simulates one more absence. It checks teacher review criteria when enough records exist. It suggests a next action according to the results. Open **How this was calculated** to inspect the analysis steps.
 - Review finds three absences in the latest three recorded classes or at least three late arrivals in the latest five for the same student and subject. Verify the roll before following up. These patterns cannot establish fraud. No message is sent, disciplinary decision taken or attendance changed by the assistant.
-- Analysis runs when the page is opened or used. It does not run in the background. The app uses a fixed local example index and arithmetic, with no external AI service, API key, biometric input or new database tables. The last question stays in the current Streamlit session until it is replaced, the user signs out or the session ends. Avoid entering identifying or sensitive information.
+- Analysis runs when the page is opened or used. It does not run in the background. The app uses a fixed local example index and arithmetic, with no external AI service, API key, biometric input or new database tables. A question stays in the current session only. When several drafts are available, choose one recipient. The preview follows that student and subject on refresh and closes if the recipient drops off the list. Avoid entering identifying or sensitive information.
 
 ## Release checks
 

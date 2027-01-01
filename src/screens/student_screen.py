@@ -196,6 +196,7 @@ def start_student_session(student):
     reset_capture()
     st.session_state.pop("class_check", None)
     st.session_state.is_logged_in = True
+    st.session_state.pop("teacher_data", None)
     st.session_state.user_role = "student"
     # Do not carry biometric descriptors into the dashboard session.
     st.session_state.student_data = {

@@ -46,6 +46,10 @@ def dashboard_nav(role, sections):
                 width="stretch",
                 type="primary" if active == tab else "tertiary",
             ):
+                if active == "assistant" and tab != active:
+                    for field in list(st.session_state):
+                        if field.startswith(f"assistant-{role}-"):
+                            st.session_state.pop(field, None)
                 st.session_state[key] = tab
                 st.rerun()
     return active

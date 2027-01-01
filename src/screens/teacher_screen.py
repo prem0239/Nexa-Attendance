@@ -366,7 +366,10 @@ def login_teacher(username, password):
 
     if teacher:
         st.session_state.user_role = "teacher"
-        st.session_state.teacher_data = teacher
+        st.session_state.pop("student_data", None)
+        st.session_state.teacher_data = {
+            key: teacher[key] for key in ("teacher_id", "name")
+        }
         st.session_state.is_logged_in = True
         return True
 
