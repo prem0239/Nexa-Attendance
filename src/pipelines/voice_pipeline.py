@@ -31,7 +31,7 @@ def get_voice_embedding(audio_bytes):
         vector = _speech_vector(load_voice_encoder(), audio)
         return vector.tolist() if vector is not None else None
     except Exception:
-        # The registration form keeps the five accepted photos available for retry.
+        # The registration form keeps the accepted photos available for retry.
         return None
 
 

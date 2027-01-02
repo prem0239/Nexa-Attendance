@@ -9,7 +9,9 @@ import numpy as np
 MAX_DISTANCE = 0.46
 MIN_GAP = 0.065
 REVIEW_DISTANCE = 0.55
-SAMPLE_COUNT = 5
+# The capture screen and the final profile check must agree on the same views.
+ENROLLMENT_POSES = ("front", "side", "opposite")
+SAMPLE_COUNT = len(ENROLLMENT_POSES)
 
 
 def descriptor(value):
@@ -113,7 +115,7 @@ def validate_sample(previous, query):
 
 def enrollment_profile(samples, index):
     if len(samples) != SAMPLE_COUNT:
-        raise ValueError("Complete all five photos before creating a profile.")
+        raise ValueError(f"Complete all {SAMPLE_COUNT} photos before creating a profile.")
     verified = []
     for sample in samples:
         verified.append(validate_sample(verified, sample))

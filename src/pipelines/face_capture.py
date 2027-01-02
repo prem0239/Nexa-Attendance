@@ -1,26 +1,23 @@
 """Guided camera poses. These consistency checks cannot prove liveness."""
 
-from src.pipelines.face_matching import validate_sample
+from src.pipelines.face_matching import ENROLLMENT_POSES as POSES, validate_sample
 
-POSES = ("front", "side", "opposite", "up", "down")
 GUIDANCE = {
     "front": "Look straight at the camera with your head upright.",
     "side": "Turn your face slightly to either side. Keep both eyes visible.",
-    "opposite": "Turn the other way from photo 2. If you turned left, now turn right.",
-    "up": "Face forward and raise your chin a little.",
-    "down": "Face forward and lower your chin a little.",
+    "opposite": "Turn slightly to the opposite side from photo 2. Keep both eyes visible.",
 }
 
 
 def check_pose(pose, previous, sample):
+    if len(previous) >= len(POSES) or pose != POSES[len(previous)]:
+        raise ValueError("Follow the photo steps in order.")
     validate_sample([s.vector for s in previous], sample.vector)
     front = previous[0] if previous else sample
     turn = sample.turn - front.turn
     valid = {
         "front": abs(sample.tilt) < 9 and abs(sample.turn) < 0.14,
         "side": abs(turn) >= 0.11 and abs(sample.tilt) < 12,
-        "up": sample.nod < front.nod - 0.04 and abs(turn) < 0.17,
-        "down": sample.nod > front.nod + 0.04 and abs(turn) < 0.17,
     }
     if pose == "opposite":
         if abs(turn) < 0.11:

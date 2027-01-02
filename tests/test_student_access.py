@@ -131,17 +131,16 @@ class StudentAccessTest(unittest.TestCase):
         self.assertNotIn("student_data", self.app.session_state)
         self.create.assert_not_called()
 
-    def test_registration_five_poses_no_voice(self):
+    def test_registration_three_poses_no_voice(self):
         self.choose("Sign up")
         for frame in [
             sample(1),
             sample(1.05, turn=0.2),
             sample(0.95, turn=-0.2),
-            sample(1.1, nod=0.4),
         ]:
             self.submit(frame)
             self.create.assert_not_called()
-        self.submit(sample(0.9, nod=0.6))
+        self.assert_ready_to_create()
         self.assertEqual(len(self.app.audio_input), 1)
         self.assertFalse(self.app.camera_input)
         self.create.assert_not_called()
@@ -162,7 +161,6 @@ class StudentAccessTest(unittest.TestCase):
         self.choose("Sign up")
         for frame in (
             sample(1), sample(1.05, turn=0.2), sample(0.95, turn=-0.2),
-            sample(1.1, nod=0.4), sample(0.9, nod=0.6),
         ):
             self.submit(frame)
         with patch.object(student_screen, "get_voice_embedding", return_value=None) as embed:
@@ -172,13 +170,13 @@ class StudentAccessTest(unittest.TestCase):
             embed.assert_called_once_with(b"RIFF")
             self.create.assert_not_called()
             self.assertIn("remove it", self.app.warning[0].value)
-            self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 5)
+            self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 3)
             self.app.audio_input[0].set_value(None)
             self.app.form_submit_button[0].click().run()
             self.assertFalse(self.app.exception)
             self.create.assert_called_once()
             self.assertIsNone(self.create.call_args.kwargs["voice_embedding"])
-            self.assertEqual(self.scan.call_count, 5)
+            self.assertEqual(self.scan.call_count, 3)
 
     def test_rejects_ambiguous_login_and_signup(self):
         self.roster.append({**self.new, "face_embedding": sample(0.3).vector})
@@ -228,14 +226,55 @@ class StudentAccessTest(unittest.TestCase):
             sample(1),
             sample(1.05, turn=0.2),
             sample(0.95, turn=-0.2),
-            sample(1.1, nod=0.4),
         ]:
             self.submit(frame)
-        self.roster.append({**self.new, "face_embedding": sample(1.6).vector})
-        self.submit(sample(0.9, nod=0.6))
+        self.roster.append({**self.new, "face_embedding": sample(1.58).vector})
         self.app.form_submit_button[0].click().run()
         self.create.assert_not_called()
         self.assertIn("existing profile", self.app.warning[0].value)
+
+    def assert_ready_to_create(self):
+        self.assertFalse(self.app.exception)
+        self.assertFalse(self.app.camera_input)
+        self.assertFalse(self.app.file_uploader)
+        self.assertFalse(self.app.radio)
+        self.assertEqual(self.app.form_submit_button[0].label, "Create account")
+        self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 3)
+        self.create.assert_not_called()
+
+    def test_two_uploads_in_a_row_keep_the_source_but_require_new_files(self):
+        self.choose("Sign up")
+        self.submit(sample(1))
+        self.app.radio[0].set_value("Upload photo").run()
+        old_key = self.app.file_uploader[0].key
+        self.scan.return_value = sample(1.05, turn=-0.2)
+        self.app.file_uploader[0].set_value(self.photo).run()
+        self.assertFalse(self.app.exception)
+        self.assertFalse(self.app.camera_input)
+        self.assertEqual(self.app.radio[0].value, "Upload photo")
+        self.assertNotEqual(self.app.file_uploader[0].key, old_key)
+        self.assertEqual(self.scan.call_count, 2)
+        self.assertFalse(self.app.form_submit_button)
+        self.scan.return_value = sample(0.95, turn=0.2)
+        self.app.file_uploader[0].set_value(self.photo).run()
+        self.assert_ready_to_create()
+        self.app.form_submit_button[0].click().run()
+        self.assertFalse(self.app.exception)
+        self.create.assert_called_once()
+        self.assertEqual(self.app.session_state["student_data"], self.new)
+
+    def test_old_four_photo_session_uses_the_first_three_views(self):
+        self.reach_third_photo()
+        self.app.session_state["face_steps"]["samples"].extend(
+            [sample(0.95, turn=-0.2), sample(1.1, nod=0.4)]
+        )
+        self.app.run()
+        self.assert_ready_to_create()
+        self.app.form_submit_button[0].click().run()
+        self.assertFalse(self.app.exception)
+        self.create.assert_called_once_with(
+            "New student", face_embedding=sample(1).vector.tolist(), voice_embedding=None
+        )
 
     def reach_third_photo(self):
         self.choose("Sign up")
@@ -252,7 +291,7 @@ class StudentAccessTest(unittest.TestCase):
         self.assertEqual(self.scan.call_count, 2)
         self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 2)
         self.submit(sample(0.95, turn=-0.2))
-        self.assertIn("raise", self.app.camera_input[0].label)
+        self.assert_ready_to_create()
         self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 3)
 
     def test_third_wrong_side_and_center_clear_photo_without_reset(self):
@@ -269,7 +308,7 @@ class StudentAccessTest(unittest.TestCase):
             self.assertIsNone(self.app.camera_input[0].value)
         self.submit(sample(0.95, turn=-0.20))
         self.assertFalse(self.app.warning)
-        self.assertIn("raise", self.app.camera_input[0].label)
+        self.assert_ready_to_create()
 
     def test_upload_third_photo_validates_person_and_finishes_registration(self):
         self.reach_third_photo()
@@ -285,8 +324,7 @@ class StudentAccessTest(unittest.TestCase):
         self.assertFalse(self.app.exception)
         self.assertFalse(self.app.file_uploader)
         self.assertEqual(len(self.app.session_state["face_steps"]["samples"]), 3)
-        self.submit(sample(1.1, nod=0.4))
-        self.submit(sample(0.9, nod=0.6))
+        self.assert_ready_to_create()
         self.create.assert_not_called()
         self.app.form_submit_button[0].click().run()
         self.assertFalse(self.app.exception)

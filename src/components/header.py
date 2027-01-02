@@ -13,8 +13,10 @@ from src.ui.base_layout import MARK
 def portal_guide():
     st.subheader("Students")
     st.write(
-        "Choose Sign up to enter your name, take five guided photos and create your "
-        "account. After the first photo, use Restart camera or Upload photo if the camera stalls. A voice sample is optional. If you already have a profile, "
+        "Choose Sign up and enter your name. Take three photos, one facing forward "
+        "and one turned slightly to each side. For photos 2 and 3, you can also "
+        "choose Upload photo. Select Create account when all three are accepted. "
+        "A voice sample is optional. If you already have a profile, "
         "choose Sign in and take one photo facing the camera."
     )
     st.write(

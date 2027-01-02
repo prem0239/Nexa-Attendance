@@ -259,12 +259,15 @@ def retry_capture(state, message=None):
 
 def register_with_photos(state):
     previous = state["samples"]
-    step = len(previous)
     total = len(POSES)
+    # Older sessions may also have chin-up/down views after the same first three.
+    if len(previous) > total:
+        del previous[total:]
+    step = len(previous)
     name = st.text_input("Full name", placeholder="Your name", key="face-name").strip()
     generation = st.session_state.get("face_generation", 0)
     if step == total:
-        st.progress(1.0, text="All five photos accepted")
+        st.progress(1.0, text=f"All {total} photos accepted")
         finish_registration(name, previous, generation)
         return
 
@@ -275,7 +278,7 @@ def register_with_photos(state):
     st.markdown(f"**{GUIDANCE[pose]}**")
     if step == 0:
         st.caption(
-            "Take the first photo with your camera. Each accepted photo advances automatically."
+            "Take the first photo with your camera. For the next two, you can use the camera or upload a photo."
         )
     key = f"signup-{generation}-{step}"
     source = "Camera"
@@ -284,11 +287,13 @@ def register_with_photos(state):
             "Photo source",
             ["Camera", "Upload photo"],
             horizontal=True,
-            key=f"source-{key}",
+            key=f"signup-source-{generation}",
             label_visibility="collapsed",
         )
     widget_key = f"{key}-{state.get('attempt', 0)}"
     if source == "Camera":
+        if step:
+            st.caption("Camera stuck? Select Upload photo above. Your accepted photos will stay.")
         photo = st.camera_input(
             GUIDANCE[pose], key=f"photo-{widget_key}", label_visibility="collapsed"
         )
@@ -342,7 +347,7 @@ def register_with_photos(state):
 def finish_registration(name, samples, generation):
     with st.form(f"finish-signup-{generation}", enter_to_submit=False):
         st.caption(
-            "Your five views create one face profile. The database does not store the photos."
+            "Your photos create one face profile. The database does not store the photos."
         )
         with st.expander("Voice sample (optional)"):
             st.caption("For voice attendance, say “I’m present” followed by your name.")
@@ -373,7 +378,7 @@ def finish_registration(name, samples, generation):
         if audio and voice is None:
             st.warning(
                 "Couldn’t process your voice sample. Record it again or remove it "
-                "to continue without voice attendance. Your five photos are still accepted."
+                "to continue without voice attendance. Your photos are still accepted."
             )
             return
         try:

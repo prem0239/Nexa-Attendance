@@ -74,11 +74,14 @@ class MatchingTest(unittest.TestCase):
         self.assertEqual(FaceIndex([student(), student(1, 0.5)]).invalid_ids, {1})
 
     def test_enrollment_no_duplicates_or_different_people(self):
-        valid = [vector(x) for x in (0, 0.05, 0.1, 0.15, 0.2)]
+        valid = [vector(x) for x in (0, 0.1, 0.2)]
         self.assertTrue(
             np.allclose(enrollment_profile(valid, FaceIndex([])), vector(0.1))
         )
-        for invalid in (valid[:-1], valid[:4] + [vector(0)], valid[:4] + [vector(1)]):
+        for invalid in (
+            valid[:-1], valid + [vector(0.25)], valid[:2] + [vector(0)],
+            valid[:2] + [vector(1)],
+        ):
             with self.assertRaises(ValueError):
                 enrollment_profile(invalid, FaceIndex([]))
         with self.assertRaises(ValueError):
